@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Paytm Khata Voice · Confirmation</title>
+<link rel=stylesheet href=/web/style.css></head><body class=mobile>
+<main class="card receipt"><div class=row><strong class=brand>pay<span>tm</span></strong><b>Khata Voice</b><select id=lang><option value=en>English</option><option value=hi>हिन्दी</option><option value=te>తెలుగు</option></select></div>
+<h2 id=shop></h2><div id=details hidden><div id=kind></div><h1 id=sum></h1><p id=date></p><h3 id=question></h3>
+<input id=note maxlength=240><input id=amount type=number min=.01 step=.01 inputmode=decimal>
+<button class=primary id=yes></button><button id=no></button><button id=stop></button></div><p id=msg></p></main>
+<script>
+const $=id=>document.getElementById(id),url=location.pathname.replace('/c/','/link/')
+const words={
+en:['Credit','Payment','Is this entry correct?','Note (optional)','Your amount if disputing (optional)','Confirm','Dispute','STOP updates','Confirmed','Dispute recorded','Updates stopped','Link expired or already used.'],
+hi:['उधार','भुगतान','क्या यह सही है?','टिप्पणी (वैकल्पिक)','आपकी राशि (वैकल्पिक)','पुष्टि करें','आपत्ति करें','STOP · संदेश रोकें','पुष्टि हो गई','आपत्ति दर्ज हुई','संदेश बंद हैं','लिंक अमान्य है।'],
+te:['అప్పు','చెల్లింపు','ఈ నమోదు సరైనదేనా?','గమనిక (ఐచ్ఛికం)','మీ మొత్తం (ఐచ్ఛికం)','నిర్ధారించండి','అభ్యంతరం చెప్పండి','STOP · సందేశాలు ఆపండి','నిర్ధారించబడింది','అభ్యంతరం నమోదైంది','సందేశాలు ఆగాయి','లింక్ చెల్లదు.']}
+let data,state=0
+function draw(){
+ const w=words[$('lang').value];document.documentElement.lang=$('lang').value
+ $('details').hidden=!!state
+ $('msg').textContent=w[state]&&state?w[state]:''
+ if(state)return
+ $('shop').textContent=data.shop;$('kind').textContent=w[+(data.type==='payment')];$('sum').textContent=data.amount;$('date').textContent=data.date
+ for(const [i,id] of ['question','note','amount','yes','no','stop'].entries())$(id)[i===1||i===2?'placeholder':'textContent']=w[i+2]
+}
+$('lang').onchange=draw
+fetch(url).then(r=>r.json()).then(x=>{data=x;if(x.error)state=11;else $('lang').value=x.lang;draw()})
+;['yes','no','stop'].forEach((id,i)=>$(id).onclick=async()=>{
+ const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:['CONFIRMED','DISPUTED','STOP'][i],note:$('note').value,amount:$('amount').value})})
+ if(!r.ok){$('msg').textContent=(await r.json()).error;return}
+ state=8+i;draw()
+})
+</script></body></html>

@@ -1,0 +1,31 @@
+<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Paytm Khata Voice</title><link rel=stylesheet href=/web/style.css></head>
+<body><svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+<symbol id="book" viewBox="0 0 24 24"><path d="M4 5q0-2 2-2h14v18H6q-2 0-2-2zM4 19q0-2 2-2h14M8 8h8M8 12h5"/></symbol>
+<symbol id="history" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v6l4 2"/></symbol>
+<symbol id="qr" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h4v4M14 20v1M21 14v1"/></symbol>
+<symbol id="store" viewBox="0 0 24 24"><path d="M4 11v10h16V11M3 4h18l1 5q-2 5-5 1-2 4-5 0-3 4-5 0-3 4-5-1zM10 21v-6h4v6"/></symbol>
+</svg>
+<header><nav><strong class=brand>pay<span>tm</span></strong><b class=title>Khata Voice</b><div class=shop><svg><use href=#store /></svg><span id=shop></span></div><button id=log><svg><use href=#history /></svg>Audit log</button></nav></header>
+<main class=grid><section>
+<div class="card console">
+<div class=hero>
+<div class=row><span id=mode>Voice mode: Fallback</span><select id=lang aria-label="Speech language"><option value=en-IN>English</option><option value=hi-IN>हिन्दी</option><option value=te-IN>తెలుగు</option></select></div>
+<div class=stage><div class=waves></div><img src=/web/box.svg alt="Paytm Soundbox"></div>
+<button id=mic><svg viewBox="0 0 24 24"><rect x=9 y=2 width=6 height=13 rx=3 /><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/></svg><span id=hint>Hold to talk</span></button>
+<p id=heard aria-live=polite>Speak in English, Hindi or Telugu</p></div>
+<form id=ask><input id=q autocomplete=off placeholder="Ask about a balance or record an entry…" aria-label="Ask Khata Voice"><button aria-label=Send class=primary><svg viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></form>
+<div class=chips><button id=bal>Check balance</button><button id=rank>Credit risk</button><button id=today>Today’s totals</button></div>
+</div>
+<div id=draft class=card hidden></div><div id=messages></div>
+<div class="card assistant"><div class=row><b><span class=spark>✦</span> Khata Voice</b><button id=replay aria-label="Read aloud"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></svg></button></div><p id=answer aria-live=polite></p><div id=extra></div></div>
+</section>
+<section><div class="card pass">
+<div class="row head"><h2><svg><use href=#book /></svg>Passbook</h2><button id=pay><svg><use href=#qr /></svg>Simulate QR payment</button></div>
+<div class=person><b id=avatar></b><select id=customer aria-label=Customer></select><button id=export title="Export customer record (JSON)">Export</button></div>
+<div class=summary><small>Recorded balance</small><h1 id=total></h1><div id=split></div></div>
+<div class="row entries"><h3>Entries</h3><select id=filter aria-label="Filter entries"><option value="">All statuses</option><option>Confirmed</option><option>Pending</option><option>Unconfirmed</option><option>Disputed</option><option>Verified by payment</option><option>History</option></select></div>
+<div id=rows></div>
+<div class=setting><label><input type=checkbox id=cash> Request confirmation for cash payments</label></div>
+</div><footer>Shop-owner records only · Updates are limited to entry confirmations. Customers can STOP updates or request data export or deletion from the shop.</footer></section></main>
+<dialog id=dialog><div class=row><h2 id=heading></h2><button id=close aria-label=Close>×</button></div><div id=panel></div></dialog>
+<script src=/web/owner.js></script><script src=/web/voice.js></script></body></html>
