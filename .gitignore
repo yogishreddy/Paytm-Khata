@@ -1,0 +1,10 @@
+*.db*
+*.png
+*.pcm
+
+__pycache__/
+*.wav
+
+.env
+.neon
+node_modules/

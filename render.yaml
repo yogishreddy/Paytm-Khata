@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: paytm-khata-voice
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: DEMO_PASSCODE
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: VOICE_MODE
+        value: live
+      - key: LIVE_MODEL
+        value: gemini-live-1
+      - key: TEXT_MODEL
+        value: gemini-3.5-flash-lite
+      - key: TIMEOUT_SECONDS
+        value: "120"
