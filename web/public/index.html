@@ -12,8 +12,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=13" />
-  <link rel="stylesheet" href="receipts.css?v=13" />
+  <link rel="stylesheet" href="styles.css?v=14" />
+  <link rel="stylesheet" href="receipts.css?v=14" />
 </head>
 <body>
   <!-- ===================== LOGIN ===================== -->
@@ -94,17 +94,6 @@
 
         <div id="status" class="card">Welcome!</div>
 
-        <div id="confirm" class="card" hidden>
-          <div class="c-head"><span class="dot"></span><h3>Please confirm before I save</h3></div>
-          <div class="field"><label for="c-name">Customer</label><input id="c-name" type="text" autocomplete="off" /></div>
-          <div class="field"><label for="c-amount">Amount ₹</label><input id="c-amount" type="number" inputmode="decimal" /></div>
-          <div class="field"><label for="c-type">Type</label>
-            <select id="c-type"><option value="credit">Credit (udhaar)</option><option value="payment">Payment received</option></select>
-          </div>
-          <div id="c-new" class="pill-new" hidden>New customer — will be added to your ledger.</div>
-          <div class="btn-row"><button id="c-save" class="btn primary"></button><button id="c-cancel" class="btn ghost">Cancel</button></div>
-        </div>
-
         <div id="answer" class="card" hidden></div>
 
         <div class="quick">
@@ -153,7 +142,7 @@
   </div>
 
   <!-- ===================== FORM MODAL (manual entry / add customer) ===================== -->
-  <div id="form-modal" class="modal" hidden>
+  <div id="form-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="fm-title" hidden>
     <div class="modal-sheet">
       <div class="modal-head">
         <div id="fm-title"></div>
@@ -161,12 +150,12 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
-      <div id="fm-body"></div>
+        <div id="fm-body" aria-live="polite"></div>
     </div>
   </div>
 
   <div id="toasts"></div>
-  <script src="receipts.js?v=13"></script>
-  <script src="app.js?v=13"></script>
+  <script src="receipts.js?v=14"></script>
+  <script src="app.js?v=14"></script>
 </body>
 </html>

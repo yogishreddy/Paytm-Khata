@@ -1,6 +1,6 @@
 'use strict';
 
-function createReceiptDesk({api, money, el, esc, speak, refreshAll, toast, language, voice, mic, openManualEntry}) {
+function createReceiptDesk({api, money, el, esc, speak, refreshAll, toast, language, voice, mic, openManualEntry, openVoidReview}) {
   const root = el('receipt-desk');
   const samples={
     'te-IN':'రవి మూడు వందలు సరుకులకు, ఏడు వందలు పాత బాకీకి',
@@ -51,9 +51,12 @@ function createReceiptDesk({api, money, el, esc, speak, refreshAll, toast, langu
       <div class="rd-line rd-title"><h2>Khata receipts</h2><button class="rd-link" id="rd-add">＋ Add receipt</button></div>
       <div class="rd-help">Manual or simulated records · Select a receipt that includes an old debt payment.</div>
       <form id="rd-new" class="rd-card" hidden>
-        <label>Unique reference<input id="rd-ref" required maxlength="40" placeholder="QR-1043"></label>
-        <label>Amount received (₹)<input id="rd-total" required inputmode="decimal" placeholder="1000"></label>
-        <button class="btn primary wide">Record manual receipt</button>
+        <div id="rd-receipt-fields">
+          <label>Unique reference<input id="rd-ref" required maxlength="40" placeholder="QR-1043"></label>
+          <label>Amount received (₹)<input id="rd-total" required inputmode="decimal" placeholder="1000"></label>
+          <button class="btn primary wide">Review receipt</button>
+        </div>
+        <div id="rd-receipt-review" hidden></div>
       </form>
       <p id="rd-error" role="alert"></p>
       <div class="rd-list">${data.receipts.map((r,i)=>`
@@ -66,12 +69,28 @@ function createReceiptDesk({api, money, el, esc, speak, refreshAll, toast, langu
     el('rd-refresh').onclick=load;
     el('rd-close').onclick=closeBook;
     el('rd-add').onclick=()=>{el('rd-new').hidden=!el('rd-new').hidden;el('rd-ref').focus()};
-    el('rd-new').onsubmit=async e=>{
+    el('rd-new').onsubmit=e=>{
       e.preventDefault();
-      try{
-        await post('',{amount:el('rd-total').value,reference:el('rd-ref').value});
-        await load();
-      }catch(err){error(err)}
+      const reference=el('rd-ref').value.trim().toUpperCase(),amount=el('rd-total').value.trim();
+      if(!/^[A-Z0-9_-]{3,40}$/.test(reference)){error(new Error('Use a 3–40 character receipt reference with letters or numbers.'));return}
+      if(!valid(amount)||!cents(amount)){error(new Error('Enter a valid receipt amount with up to 2 decimal places.'));return}
+      const fields=el('rd-receipt-fields'),review=el('rd-receipt-review');
+      fields.hidden=true;
+      review.innerHTML=`<div class="approval-notice">Manual receipt only. This does not verify a bank or Paytm payment. You will review the sale and repayment split separately before it changes a customer balance.</div>
+        ${row('Reference',esc(reference))}${row('Payment received',money(Number(amount)))}
+        <div class="rd-actions"><button type="button" class="btn ghost" id="rd-receipt-edit">Edit</button><button type="button" class="btn ghost" id="rd-receipt-cancel">Cancel</button></div>
+        <button type="button" class="btn primary wide" id="rd-receipt-approve">Approve &amp; record receipt</button>`;
+      review.hidden=false;
+      el('rd-receipt-edit').onclick=()=>{review.hidden=true;fields.hidden=false;el('rd-ref').focus()};
+      el('rd-receipt-cancel').onclick=()=>{el('rd-new').reset();el('rd-new').hidden=true};
+      el('rd-receipt-approve').onclick=async buttonEvent=>{
+        const button=buttonEvent.currentTarget;button.disabled=true;button.textContent='Recording receipt…';
+        try{await post('',{amount:amount,reference:reference});toast('Receipt recorded. Review its split before posting to the ledger.');await load()}
+        catch(err){
+          if(err.status===409){toast(err.message,'warn');await load()}
+          else{error(err);button.disabled=false;button.textContent='Approve & record receipt'}
+        }
+      };
     };
     for(const item of root.querySelectorAll('.rd-item'))item.onclick=()=>edit(data.receipts[item.dataset.index]);
   }
@@ -96,16 +115,15 @@ function createReceiptDesk({api, money, el, esc, speak, refreshAll, toast, langu
         <label>Customer with outstanding dues<select id="rd-customer"><option value="">Choose customer</option>${choices.map(c=>`<option value="${c.id}">${esc(c.name)} · ${money(c.balance)} due</option>`).join('')}</select></label>
         <div class="rd-actions"><label>New sale (₹)<input id="rd-sale" inputmode="decimal" placeholder="0"></label><label>Repayment (₹)<input id="rd-paid" inputmode="decimal" placeholder="0"></label></div>
         <div id="rd-calc" aria-live="polite"></div>
-        <button class="btn primary wide" id="rd-post" disabled>Confirm &amp; post split</button>
+        <button class="btn primary wide" id="rd-post" disabled>Approve split &amp; post to ledger</button>
       </div>`}`;
     window.scrollTo(0,0);
     el('rd-back').onclick=render;
     if(r.payment_id){
-      el('rd-void').onclick=async()=>{
-        if(!confirm('Reverse both parts and restore the customer balance? The original stays in history.'))return;
-        try{await api('/api/transactions/'+r.payment_id,{method:'DELETE'});refreshAll();await load()}
-        catch(e){error(e)}
-      };
+      el('rd-void').onclick=()=>openVoidReview({
+        id:r.payment_id, customer_id:r.customer_id, name:r.name, type:'payment', amount:r.repaid,
+        created_at:r.transaction_created_at, receiptReference:r.reference, receiptAmount:r.amount, saleAmount:r.sale_amount
+      });
       return;
     }
     const sale=el('rd-sale'), paid=el('rd-paid'), customer=el('rd-customer'), save=el('rd-post');
@@ -171,7 +189,10 @@ function createReceiptDesk({api, money, el, esc, speak, refreshAll, toast, langu
         const result=await post('/'+r.id+'/post',{customerId:selected().id,balance:selected().balance,sale:sale.value,repaid:paid.value});
         const message=result.name+' now owes '+money(result.balance);
         speak(message);toast(message);refreshAll();await load();
-      }catch(e){error(e);calculate()}
+      }catch(e){
+        if(e.status===409){toast(e.message,'warn');await load()}
+        else{error(e);calculate()}
+      }
     };
   }
 

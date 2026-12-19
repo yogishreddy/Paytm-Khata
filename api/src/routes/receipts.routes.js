@@ -9,7 +9,7 @@ const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
 router.get('/', wrap(async (req, res) => {
   const { rows } = await db.query(
     `SELECT r.id,r.reference,r.amount,r.status,r.created_at,t.id AS payment_id,
-      c.name,t.sale_amount,t.amount AS repaid
+      c.id AS customer_id,c.name,t.sale_amount,t.amount AS repaid,t.created_at AS transaction_created_at
      FROM receipts r LEFT JOIN transactions t ON t.receipt_id=r.id AND NOT t.voided
      LEFT JOIN customers c ON c.id=t.customer_id
      WHERE r.shop_id=$1 ORDER BY r.created_at DESC,r.id LIMIT 100`, [req.shopId]);

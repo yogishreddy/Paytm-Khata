@@ -60,29 +60,117 @@ async function recentTransactions(shopId, limit) {
   return rows.map((r) => ({ ...r, amount: Number(r.amount) }));
 }
 
-async function addTransaction(shopId, { customerName, type, amount, note }) {
-  const customer = await findOrCreateCustomer(shopId, customerName);
+async function latestActiveTransaction(shopId) {
   const { rows } = await db.query(
-    `INSERT INTO transactions (shop_id, customer_id, type, amount, note)
-     VALUES ($1,$2,$3,$4,$5) RETURNING id, type, amount, note, created_at`,
-    [shopId, customer.id, type, amount, note || '']
+    `SELECT t.id,t.type,t.amount,t.note,t.voided,t.created_at,c.name AS customer_name,
+      c.id AS customer_id
+     FROM transactions t JOIN customers c ON c.id=t.customer_id
+     WHERE t.shop_id=$1 AND NOT t.voided
+     ORDER BY t.created_at DESC,t.id DESC LIMIT 1`, [shopId]
   );
-  const bal = await getCustomer(shopId, customer.id);
-  return {
-    transaction: { ...rows[0], amount: Number(rows[0].amount), customer_name: customer.name, customer_id: customer.id },
-    balance: bal ? bal.balance : null,
-    customer: { id: customer.id, name: customer.name },
-  };
+  return rows[0] ? { ...rows[0], amount: Number(rows[0].amount) } : null;
+}
+
+async function addTransaction(shopId, { customerName, type, amount, note, expectedBalance, idempotencyKey }) {
+  return db.withTx(async (c) => {
+    async function existingApproval() {
+      if (!idempotencyKey) return null;
+      const found = await c.query(
+        `SELECT t.id,t.type,t.amount,t.note,t.created_at,t.customer_id,c.name AS customer_name
+         FROM transactions t JOIN customers c ON c.id=t.customer_id
+         WHERE t.shop_id=$1 AND t.idempotency_key=$2`, [shopId, idempotencyKey]
+      );
+      if (!found.rows[0]) return null;
+      const row = found.rows[0];
+      const bal = await c.query(
+        `SELECT COALESCE(SUM(CASE WHEN type='credit' THEN amount ELSE -amount END)
+         FILTER (WHERE voided=false),0)::float8 AS balance
+         FROM transactions WHERE shop_id=$1 AND customer_id=$2`, [shopId, row.customer_id]
+      );
+      return {
+        transaction: { ...row, amount: Number(row.amount) },
+        balance: Number(bal.rows[0].balance),
+        customer: { id: row.customer_id, name: row.customer_name },
+        duplicate: true,
+      };
+    }
+
+    const prior = await existingApproval();
+    if (prior) return prior;
+
+    let customer = (await c.query(
+      'SELECT id, name FROM customers WHERE shop_id = $1 AND lower(name) = lower($2) FOR UPDATE',
+      [shopId, customerName]
+    )).rows[0];
+    if (!customer) {
+      customer = (await c.query(
+        `INSERT INTO customers (shop_id, name) VALUES ($1,$2)
+         ON CONFLICT (shop_id, lower(name)) DO NOTHING RETURNING id, name`,
+        [shopId, customerName.trim()]
+      )).rows[0];
+      if (!customer) customer = (await c.query(
+        'SELECT id, name FROM customers WHERE shop_id = $1 AND lower(name) = lower($2) FOR UPDATE',
+        [shopId, customerName]
+      )).rows[0];
+    }
+
+    // A concurrent retry can finish while this request waits on the customer lock.
+    const retried = await existingApproval();
+    if (retried) return retried;
+
+    const current = await c.query(
+      `SELECT COALESCE(SUM(CASE WHEN type='credit' THEN amount ELSE -amount END)
+       FILTER (WHERE voided=false),0)::float8 AS balance
+       FROM transactions WHERE shop_id=$1 AND customer_id=$2`, [shopId, customer.id]
+    );
+    const before = Number(current.rows[0].balance);
+    if (expectedBalance !== undefined && Math.round(before * 100) !== Math.round(Number(expectedBalance) * 100)) {
+      const error = new Error('The customer balance changed while you were reviewing. Refresh and approve the updated entry.');
+      error.status = 409;
+      throw error;
+    }
+
+    const { rows } = await c.query(
+      `INSERT INTO transactions (shop_id, customer_id, type, amount, note, idempotency_key)
+       VALUES ($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (shop_id,idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
+       RETURNING id, type, amount, note, created_at`,
+      [shopId, customer.id, type, amount, note || '', idempotencyKey || null]
+    );
+    if (!rows[0]) {
+      const duplicate = await existingApproval();
+      if (duplicate) return duplicate;
+      throw new Error('Unable to confirm whether this entry was saved. Refresh the ledger before retrying.');
+    }
+    const balance = Math.round((before + (type === 'credit' ? Number(amount) : -Number(amount))) * 100) / 100;
+    return {
+      transaction: { ...rows[0], amount: Number(rows[0].amount), customer_name: customer.name, customer_id: customer.id },
+      balance,
+      customer: { id: customer.id, name: customer.name },
+      duplicate: false,
+    };
+  });
 }
 
 // Void (not delete) a transaction, keeping the audit trail.
 async function voidTransaction(shopId, id) {
-  const { rows } = await db.query(
-    `UPDATE transactions SET voided = true, voided_at = now()
-     WHERE shop_id = $1 AND id = $2 AND voided = false
-     RETURNING id, type, amount, customer_id`, [shopId, id]
-  );
-  return rows[0] ? { ...rows[0], amount: Number(rows[0].amount) } : null;
+  return db.withTx(async (c) => {
+    const found = await c.query('SELECT customer_id FROM transactions WHERE shop_id=$1 AND id=$2 AND voided=false', [shopId, id]);
+    if (!found.rows[0]) return null;
+    await c.query('SELECT id FROM customers WHERE shop_id=$1 AND id=$2 FOR UPDATE', [shopId, found.rows[0].customer_id]);
+    const { rows } = await c.query(
+      `UPDATE transactions SET voided = true, voided_at = now()
+       WHERE shop_id = $1 AND id = $2 AND voided = false
+       RETURNING id, type, amount, customer_id`, [shopId, id]
+    );
+    if (!rows[0]) return null;
+    const balance = await c.query(
+      `SELECT COALESCE(SUM(CASE WHEN type='credit' THEN amount ELSE -amount END)
+       FILTER (WHERE voided=false),0)::float8 AS balance
+       FROM transactions WHERE shop_id=$1 AND customer_id=$2`, [shopId, rows[0].customer_id]
+    );
+    return { ...rows[0], amount: Number(rows[0].amount), balance: Number(balance.rows[0].balance) };
+  });
 }
 
 async function voidLast(shopId) {
@@ -139,6 +227,6 @@ function mapCustomer(r) {
 
 module.exports = {
   listCustomers, getCustomer, getCustomerByName, findOrCreateCustomer,
-  customerTransactions, recentTransactions, addTransaction, voidTransaction, voidLast,
+  customerTransactions, recentTransactions, latestActiveTransaction, addTransaction, voidTransaction, voidLast,
   summary, trend,
 };

@@ -24,6 +24,8 @@ The browser may send audio to a speech service. Use fictional data only. Typed s
 
 A local nearest-neighbour classifier matches phrases to sale and repayment categories. The API checks amounts in paise, locks the receipt and customer, and saves both portions in one database transaction. A partial unique index guards against duplicate posting. Look in [split.js](api/src/split.js) and [receipts.routes.js](api/src/routes/receipts.routes.js).
 
+Voice, manual, and settle-up entries now stop at a merchant review step. The review shows the customer, entry type, amount, current balance, and projected balance. The API rechecks that balance while locking the customer; a stale review must be refreshed. Approval requests carry an idempotency key so retrying after a lost response cannot create a second entry. Voids name the exact entry and show the resulting balance before approval.
+
 Run `npm test` from api for parser and receipt tests. For all integration tests set BOLI_LOCAL=test and DATABASE_URL=embedded. Run `npm run test:mobile` with Chrome installed.
 
 ## Credits
@@ -79,12 +81,12 @@ Reset everything (including data): `docker compose down -v`.
 | You say | Result |
 |---|---|
 | "Ramesh took groceries worth 350 rupees on credit today" | Confirm → save ₹350 credit |
-| "Ramesh paid 200 rupees" | Record a ₹200 payment |
+| "Ramesh paid 200 rupees" | Review the ₹200 payment and balance impact, then approve |
 | "How much does Ramesh owe me?" | Speaks his balance |
 | "Ramesh ne 300 rupees udhaar liya" (Hindi) | Save a ₹300 credit |
 | "Ramesh ki balance entha?" (Telugu) | Speaks his balance |
 | "Who has pending payments?" | Lists everyone who owes |
-| "That was wrong, delete it" | Voids the last entry |
+| "That was wrong, delete it" | Review the exact latest entry, then approve void |
 
 Tap any customer for their **ledger, consent toggle, WhatsApp reminder, and CSV
 statement**.
@@ -103,6 +105,7 @@ statement**.
 | GET  | `/api/customers/:id/reminder?lang=` | Consented reminder + wa.me link |
 | GET  | `/api/customers/:id/statement.csv` | CSV statement |
 | GET  | `/api/transactions?limit=` | Recent transactions |
+| GET  | `/api/transactions/latest-active` | Latest non-voided transaction for review |
 | POST | `/api/transactions` | Record `{customerName, type, amount, note?}` |
 | DELETE | `/api/transactions/:id` | Void an entry |
 | POST | `/api/transactions/undo` | Void the most recent |

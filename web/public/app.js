@@ -6,9 +6,8 @@
   var API = '';
   var token = localStorage.getItem('bl.token') || null;
   var LANG = localStorage.getItem('bl.lang') || 'en-IN';
-  var pending = null;
   var loginPhone = '';
-  var authBusy = false, desk, receiptVoice = false;
+  var authBusy = false, approvalBusy = false, approvalUncertain = false, desk, receiptVoice = false, formReturnFocus = null;
 
   /* ----------------------------- API client ----------------------------- */
   async function api(path, opts) {
@@ -16,10 +15,10 @@
     var headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
     if (token) headers.Authorization = 'Bearer ' + token;
     var res = await fetch(API + path, Object.assign({}, opts, { headers: headers }));
-    if (res.status === 401 && token) { doLogout(); throw new Error('Session expired, please sign in again'); }
+    if (res.status === 401 && token) { doLogout(); var authError = new Error('Session expired, please sign in again'); authError.status = 401; throw authError; }
     var body = null;
     try { body = await res.json(); } catch (e) {}
-    if (!res.ok) throw new Error((body && body.error) || ('HTTP ' + res.status));
+    if (!res.ok) { var error = new Error((body && body.error) || ('HTTP ' + res.status)); error.status = res.status; throw error; }
     return body;
   }
   // Authenticated binary download (CSV) — needs the header, so fetch then blob.
@@ -88,6 +87,21 @@
   function money(n) { return '₹' + Number(n).toLocaleString('en-IN'); }
   function setStatus(t) { if (receiptVoice && el('rd-message')) el('rd-message').textContent = t; if (el('status')) el('status').textContent = t; }
   function initials(name) { var p = name.trim().split(/\s+/); return (p[0][0] + (p[1] ? p[1][0] : '')).toUpperCase(); }
+  function requestId() {
+    if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
+    return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) + '-' + Math.random().toString(36).slice(2);
+  }
+  function persistPendingApproval(draft) {
+    try {
+      sessionStorage.setItem('bl.pendingApproval', JSON.stringify({
+        customerName: draft.customerName, amount: draft.amount, type: draft.type, note: draft.note || '',
+        transcript: draft.transcript || '', source: draft.source || 'manual', expectedBalance: draft.previousBalance,
+        idempotencyKey: draft.idempotencyKey, approvalAttempted: true,
+      }));
+      return true;
+    } catch (e) { return false; }
+  }
+  function clearPendingApproval() { try { sessionStorage.removeItem('bl.pendingApproval'); } catch (e) {} }
   function avatarColor(name) { var h = 0; for (var i = 0; i < name.length; i++) h = name.charCodeAt(i) + ((h << 5) - h); return 'hsl(' + (Math.abs(h) % 360) + ' 55% 48%)'; }
   function toast(msg, kind) {
     var t = document.createElement('div'); t.className = 'toast' + (kind ? ' ' + kind : ''); t.textContent = msg;
@@ -254,7 +268,7 @@
     try { r = await api('/api/transactions/interpret', { method: 'POST', body: JSON.stringify({ text: text, lang: LANG }) }); }
     catch (e) { setStatus('Server error.'); toast(e.message, 'err'); return; }
 
-    if (r.intent === 'DELETE_LAST') return doUndo();
+    if (r.intent === 'DELETE_LAST') return beginUndoReview();
     if (r.intent === 'SETTLED_NONE') { var sm = P().settledNone(r.answer.name); speak(sm); showAnswer('<div class="big">' + esc(sm) + '</div>'); return; }
     if (r.intent === 'QUERY_PENDING') {
       var list = (r.answer && r.answer.pending) || [];
@@ -273,34 +287,14 @@
     if (r.intent === 'ADD_CREDIT' || r.intent === 'ADD_PAYMENT') {
       if (r.needs && r.needs.indexOf('amount') !== -1) { speak(P().needAmount); return; }
       if (r.needs && r.needs.indexOf('name') !== -1) { speak(P().needName); return; }
-      pending = { customerName: r.draft.customerName, amount: r.draft.amount, type: r.draft.type, isNew: r.draft.isNew };
-      renderConfirm(); speak(P().confirm(pending.customerName, pending.amount, pending.type));
+      openTransactionReview({ customerName: r.draft.customerName, amount: r.draft.amount, type: r.draft.type, transcript: text, source: 'voice' })
+        .then(function (ready) { if (ready) speak(P().confirm(r.draft.customerName, r.draft.amount, r.draft.type)); });
       return;
     }
     speak(P().notUnderstood);
   }
-  async function doUndo() {
-    try { await api('/api/transactions/undo', { method: 'POST' }); speak(P().deleted); toast('Voided last entry'); refreshAll(); }
-    catch (e) { toast(e.message, 'err'); setStatus('Nothing to undo.'); }
-  }
-  async function commitPending() {
-    if (!pending) return;
-    try {
-      var r = await api('/api/transactions', { method: 'POST', body: JSON.stringify({ customerName: pending.customerName, amount: pending.amount, type: pending.type }) });
-      var msg = P().saved(r.customer.name, pending.amount, pending.type);
-      pending = null; el('confirm').hidden = true;
-      toast('Saved — ' + r.customer.name + ' · ' + money(r.transaction.amount));
-      speak(msg); refreshAll();
-    } catch (e) { toast(e.message, 'err'); }
-  }
-
   /* ------------------------------ rendering ------------------------------ */
-  function showAnswer(html) { el('confirm').hidden = true; el('answer').innerHTML = html; el('answer').hidden = false; }
-  function renderConfirm() {
-    el('answer').hidden = true;
-    el('c-name').value = pending.customerName; el('c-amount').value = pending.amount; el('c-type').value = pending.type;
-    el('c-new').hidden = !pending.isNew; el('confirm').hidden = false;
-  }
+  function showAnswer(html) { el('answer').innerHTML = html; el('answer').hidden = false; }
   function skeleton(box, n) { box.innerHTML = Array.apply(null, { length: n }).map(function () { return '<div class="sk"></div>'; }).join(''); }
 
   async function renderCustomers() {
@@ -334,11 +328,14 @@
           '<div class="meta"><div class="who">' + esc(t.customer_name) + (t.note ? ' <span class="note">· ' + esc(t.note) + '</span>' : '') + (t.voided ? ' <span class="tag-void">void</span>' : '') + '</div>' +
           '<div class="sub">' + time + ' · ' + (t.type === 'credit' ? 'Credit' : 'Payment') + '</div></div>' +
           '<span class="amt ' + t.type + '">' + (t.type === 'credit' ? '+' : '−') + money(t.amount).slice(1) + '</span>' +
-          (t.voided ? '' : '<button class="del" data-id="' + t.id + '" title="Void">' + ICON.trash + '</button>') + '</div>';
+          (t.voided ? '' : '<button class="del" data-id="' + t.id + '" title="Review void" aria-label="Review void of ' + money(t.amount) + ' for ' + esc(t.customer_name) + '">' + ICON.trash + '</button>') + '</div>';
       });
       box.innerHTML = html;
       Array.prototype.forEach.call(box.querySelectorAll('.del'), function (btn) {
-        btn.onclick = async function () { try { await api('/api/transactions/' + btn.dataset.id, { method: 'DELETE' }); toast('Entry voided'); refreshAll(); } catch (e) { toast(e.message, 'err'); } };
+        btn.onclick = function () {
+          var transaction = tx.find(function (entry) { return String(entry.id) === btn.dataset.id; });
+          if (transaction) openVoidReview(transaction);
+        };
       });
     } catch (e) { box.innerHTML = '<p class="empty">Could not load history.</p>'; }
   }
@@ -408,12 +405,9 @@
         '<div class="ans-head" style="margin-top:16px">Ledger <span class="led-head-bal">balance →</span></div>' + rows;
 
       if (c.balance > 0) el('m-settle').onclick = async function () {
-        el('m-settle').disabled = true;
-        try {
-          await api('/api/transactions', { method: 'POST', body: JSON.stringify({ customerName: c.name, type: 'payment', amount: c.balance }) });
-          toast('Settled ' + c.name + ' · ' + money(c.balance)); speak(P().saved(c.name, c.balance, 'payment'));
-          refreshAll(); openCustomer(id);
-        } catch (e) { toast(e.message, 'err'); el('m-settle').disabled = false; }
+        var button = el('m-settle'); button.disabled = true;
+        await openTransactionReview({ customerName: c.name, type: 'payment', amount: c.balance, note: 'Full balance settlement', source: 'settle', onSave: function () { openCustomer(id); } });
+        button.disabled = false;
       };
 
       el('m-consent').onclick = async function () {
@@ -437,23 +431,229 @@
   }
   function closeModal() { el('modal').hidden = true; }
 
+  /* -------------------- ledger review and approval ----------------------- */
+  function closeForm() {
+    if (approvalBusy || approvalUncertain) return;
+    el('form-modal').hidden = true;
+    var target = formReturnFocus; formReturnFocus = null;
+    if (target && target.isConnected) target.focus();
+  }
+
+  function balanceDescription(balance) {
+    if (balance > 0) return 'Customer owes you ' + money(balance);
+    if (balance < 0) return 'Customer has an advance of ' + money(-balance);
+    return 'No pending balance';
+  }
+
+  async function openTransactionReview(draft) {
+    if (el('form-modal').hidden) formReturnFocus = document.activeElement;
+    draft.idempotencyKey = draft.idempotencyKey || requestId();
+    var amountCents = Number(draft.amount) * 100;
+    if (!Number.isFinite(amountCents) || amountCents <= 0 || Number(draft.amount) > 9999999999.99 || Math.abs(Math.round(amountCents) - amountCents) > 0.000001) {
+      toast('Use a positive amount with up to 2 decimal places.', 'warn');
+      return;
+    }
+    try {
+      var customers = await api('/api/customers', { cache: 'no-store' });
+      var customer = customers.find(function (c) { return c.name.toLocaleLowerCase() === draft.customerName.trim().toLocaleLowerCase(); });
+      draft.customerName = customer ? customer.name : draft.customerName.trim();
+      draft.customerId = customer ? customer.id : null;
+      draft.previousBalance = customer ? Number(customer.balance) : 0;
+      draft.isNew = !customer;
+      var nextBalance = draft.previousBalance + (draft.type === 'credit' ? Number(draft.amount) : -Number(draft.amount));
+      var verb = draft.type === 'credit' ? 'Credit given' : 'Payment received';
+      var safeNote = draft.note ? '<div class="approval-row"><span>Note</span><strong>' + esc(draft.note) + '</strong></div>' : '';
+      var customerNotice = draft.isNew ? '<div class="approval-notice">New customer. Approving will create this customer in your ledger.</div>' : '';
+      var source = draft.transcript ? '<p class="approval-source"><b>Heard:</b> “' + esc(draft.transcript) + '”</p>' : '';
+      el('fm-title').innerHTML = draft.approvalAttempted ?
+        '<div class="who">Confirm approval status</div><div class="sub">Retry safely; this will not add a duplicate entry</div>' :
+        '<div class="who">Review before saving</div><div class="sub">Nothing is posted until you approve</div>';
+      el('fm-body').innerHTML =
+        '<div class="approval-summary">' +
+          '<div class="approval-row"><span>Customer</span><strong>' + esc(draft.customerName) + '</strong></div>' +
+          '<div class="approval-row"><span>Entry</span><strong>' + verb + '</strong></div>' +
+          '<div class="approval-row approval-amount"><span>Amount</span><strong>' + money(draft.amount) + '</strong></div>' +
+          '<div class="approval-row"><span>Balance now</span><strong>' + esc(balanceDescription(draft.previousBalance)) + '</strong></div>' +
+          '<div class="approval-row approval-after"><span>After saving</span><strong>' + esc(balanceDescription(nextBalance)) + '</strong></div>' + safeNote +
+        '</div>' + customerNotice + source +
+        '<p id="fm-approval-error" class="approval-error" role="alert" hidden></p>' +
+        '<div class="btn-row approval-actions"><button class="btn ghost" id="fm-edit">Edit details</button><button class="btn ghost" id="fm-review-cancel">Cancel</button></div>' +
+        '<button class="btn primary wide" id="fm-approve">Approve &amp; save to ledger</button>';
+      if (draft.approvalAttempted) {
+        el('fm-edit').disabled = true; el('fm-review-cancel').disabled = true; el('fm-close').disabled = true;
+        el('fm-approve').textContent = 'Retry same approval safely';
+      } else el('fm-close').disabled = false;
+      el('fm-edit').onclick = function () {
+        if (draft.approvalAttempted) return;
+        draft.idempotencyKey = requestId();
+        openManualEntry(draft);
+      };
+      el('fm-review-cancel').onclick = function () { closeForm(); toast('Cancelled. Nothing was added.', 'warn'); };
+      el('fm-approve').onclick = async function () {
+        if (approvalBusy) return;
+        if (!persistPendingApproval(draft)) {
+          var persistError = el('fm-approval-error');
+          persistError.textContent = 'Could not save a safe retry token in this browser. Nothing was sent.';
+          persistError.hidden = false;
+          return;
+        }
+        approvalBusy = true;
+        approvalUncertain = true;
+        draft.approvalAttempted = true;
+        el('fm-close').disabled = true;
+        var button = el('fm-approve');
+        button.disabled = true; button.textContent = 'Saving to ledger…';
+        el('fm-edit').disabled = true; el('fm-review-cancel').disabled = true;
+        try {
+          var result = await api('/api/transactions', { method: 'POST', headers: { 'Idempotency-Key': draft.idempotencyKey }, body: JSON.stringify({ customerName: draft.customerName, amount: draft.amount, type: draft.type, note: draft.note || '', expectedBalance: draft.previousBalance }) });
+          approvalUncertain = false;
+          clearPendingApproval();
+          el('fm-close').disabled = false;
+          var savedText = P().saved(result.customer.name, result.transaction.amount, draft.type);
+          el('fm-title').innerHTML = '<div class="who">Saved to your ledger</div><div class="sub">Entry #' + esc(result.transaction.id) + '</div>';
+          el('fm-body').innerHTML = '<div class="approval-summary">' +
+            '<div class="approval-row"><span>Customer</span><strong>' + esc(result.customer.name) + '</strong></div>' +
+            '<div class="approval-row"><span>Entry</span><strong>' + (draft.type === 'credit' ? 'Credit given' : 'Payment received') + '</strong></div>' +
+            '<div class="approval-row approval-amount"><span>Amount</span><strong>' + money(result.transaction.amount) + '</strong></div>' +
+            '<div class="approval-row approval-after"><span>Balance now</span><strong>' + esc(balanceDescription(result.balance)) + '</strong></div>' +
+          '</div><button class="btn primary wide" id="fm-done">Done</button>';
+          el('fm-done').onclick = function () { closeForm(); };
+          el('fm-done').focus();
+          speak(savedText); toast('Saved · ' + result.customer.name + ' · ' + money(result.transaction.amount));
+          refreshAll();
+          if (draft.onSave) draft.onSave();
+        } catch (e) {
+          var errorBox = el('fm-approval-error');
+          if (errorBox) {
+            errorBox.textContent = e.message + (e.status >= 500 || !e.status ? ' You can safely retry this same approval; duplicate submissions are protected.' : '');
+            errorBox.hidden = false;
+          }
+          button.disabled = e.status === 409;
+          button.textContent = e.status === 409 ? 'Balance changed · refresh before approving' : (e.status >= 500 || !e.status ? 'Retry approval safely' : 'Approve & save to ledger');
+          if (e.status >= 500 || !e.status) {
+            approvalUncertain = true;
+            el('fm-edit').disabled = true;
+            el('fm-close').disabled = true;
+          } else {
+            approvalUncertain = false;
+            clearPendingApproval();
+            draft.approvalAttempted = false;
+            el('fm-edit').disabled = false;
+            el('fm-close').disabled = false;
+            draft.idempotencyKey = requestId();
+          }
+          el('fm-review-cancel').disabled = approvalUncertain;
+          if (e.status === 409 && errorBox) {
+            var refreshButton = document.createElement('button');
+            refreshButton.className = 'btn ghost wide'; refreshButton.textContent = 'Refresh balance and review again';
+            refreshButton.onclick = function () { draft.idempotencyKey = requestId(); draft.approvalAttempted = false; openTransactionReview(draft); };
+            errorBox.after(refreshButton);
+          }
+          toast(e.message, 'err');
+        } finally { approvalBusy = false; }
+      };
+      el('form-modal').hidden = false;
+      el('fm-approve').focus();
+      return true;
+    } catch (e) {
+      if (draft.approvalAttempted) {
+        approvalUncertain = true;
+        el('fm-close').disabled = true;
+        el('fm-title').innerHTML = '<div class="who">Approval status needs checking</div><div class="sub">No new entry will be sent until the ledger reconnects</div>';
+        el('fm-body').innerHTML = '<p class="approval-error" role="alert">Could not refresh the customer ledger. Retry to safely check the same approval.</p>' +
+          '<button class="btn primary wide" id="fm-retry-check">Retry ledger check</button>';
+        el('fm-retry-check').onclick = function () { openTransactionReview(draft); };
+        el('form-modal').hidden = false;
+        el('fm-retry-check').focus();
+      } else toast('Could not refresh the customer ledger. Please try again before approving.', 'err');
+      return false;
+    }
+  }
+
+  async function openVoidReview(transaction) {
+    if (el('form-modal').hidden) formReturnFocus = document.activeElement;
+    try {
+      var details = await api('/api/customers/' + transaction.customer_id);
+      var customer = details.customer;
+      var reverse = transaction.type === 'credit' ? -Number(transaction.amount) : Number(transaction.amount);
+      var after = Number(customer.balance) + reverse;
+      var when = new Date(transaction.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+      var receiptDetails = transaction.receiptReference ?
+        '<div class="approval-row"><span>Receipt</span><strong>' + esc(transaction.receiptReference) + ' · total ' + money(transaction.receiptAmount) + '</strong></div>' +
+        '<div class="approval-row"><span>Sale portion</span><strong>' + money(transaction.saleAmount) + '</strong></div>' : '';
+      el('fm-title').innerHTML = '<div class="who">Review ledger correction</div><div class="sub">The original entry will remain in history</div>';
+      el('fm-body').innerHTML = '<div class="approval-notice danger">This will void the selected entry and recalculate the customer balance.</div>' +
+        '<div class="approval-summary">' +
+          '<div class="approval-row"><span>Customer</span><strong>' + esc(customer.name) + '</strong></div>' +
+          '<div class="approval-row"><span>Entry</span><strong>' + (transaction.type === 'credit' ? 'Credit given' : 'Payment received') + '</strong></div>' +
+          '<div class="approval-row approval-amount"><span>Amount</span><strong>' + money(transaction.amount) + '</strong></div>' +
+          receiptDetails +
+          '<div class="approval-row"><span>Recorded</span><strong>' + esc(when) + '</strong></div>' +
+          '<div class="approval-row"><span>Balance now</span><strong>' + esc(balanceDescription(Number(customer.balance))) + '</strong></div>' +
+          '<div class="approval-row approval-after"><span>After voiding</span><strong>' + esc(balanceDescription(after)) + '</strong></div>' +
+        '</div><p id="fm-approval-error" class="approval-error" role="alert" hidden></p>' +
+        '<div class="btn-row approval-actions"><button class="btn ghost" id="fm-review-cancel">Keep entry</button><button class="btn danger-btn" id="fm-approve">Approve void</button></div>';
+      el('fm-review-cancel').onclick = closeForm;
+      el('fm-approve').onclick = async function () {
+        if (approvalBusy) return;
+        approvalBusy = true;
+        var button = el('fm-approve'); button.disabled = true; button.textContent = 'Voiding entry…';
+        el('fm-close').disabled = true;
+        el('fm-review-cancel').disabled = true;
+        try {
+          var reversed = await api('/api/transactions/' + transaction.id, { method: 'DELETE' });
+          el('fm-close').disabled = false;
+          var finalBalance = reversed.voided && Number.isFinite(Number(reversed.voided.balance)) ? Number(reversed.voided.balance) : after;
+          el('fm-title').innerHTML = '<div class="who">Entry voided</div><div class="sub">The change is recorded in transaction history</div>';
+          el('fm-body').innerHTML = '<div class="approval-summary"><div class="approval-row"><span>Customer</span><strong>' + esc(customer.name) + '</strong></div>' +
+            '<div class="approval-row"><span>Entry reversed</span><strong>' + money(transaction.amount) + ' · ' + (transaction.type === 'credit' ? 'Credit' : 'Payment') + '</strong></div>' +
+            '<div class="approval-row approval-after"><span>Balance now</span><strong>' + esc(balanceDescription(finalBalance)) + '</strong></div></div>' +
+            '<button class="btn primary wide" id="fm-done">Done</button>';
+          el('fm-done').onclick = closeForm;
+          el('fm-done').focus();
+          speak('Entry voided. ' + balanceDescription(finalBalance)); toast('Entry voided · ' + customer.name);
+          refreshAll();
+          if (!el('receipt-desk').hidden) desk.load();
+        } catch (e) {
+          var errorBox = el('fm-approval-error');
+          if (errorBox) { errorBox.textContent = e.message; errorBox.hidden = false; }
+          button.disabled = false; button.textContent = 'Approve void'; el('fm-review-cancel').disabled = false;
+          el('fm-close').disabled = false;
+          toast(e.message, 'err');
+        } finally { approvalBusy = false; }
+      };
+      el('form-modal').hidden = false;
+      el('fm-approve').focus();
+    } catch (e) { toast('Could not refresh this ledger entry. Refresh history and try again.', 'err'); }
+  }
+
+  async function beginUndoReview() {
+    try {
+      var latest = await api('/api/transactions/latest-active', { cache: 'no-store' });
+      if (!latest) { toast('There is no active entry to void.', 'warn'); return; }
+      await openVoidReview(latest);
+    } catch (e) { toast(e.message, 'err'); }
+  }
+
   /* -------------------- form modals (no browser prompts) ----------------- */
-  function closeForm() { el('form-modal').hidden = true; }
 
   function openManualEntry(prefill) {
+    if (el('form-modal').hidden) formReturnFocus = document.activeElement;
     el('fm-title').innerHTML = '<div class="who">New transaction</div><div class="sub">Record a credit or payment</div>';
     el('fm-body').innerHTML =
-      '<div class="field"><label for="fm-name">Customer</label><input id="fm-name" type="text" autocomplete="off" list="fm-cust-list" placeholder="Name" /></div>' +
+      '<div class="field"><label for="fm-name">Customer</label><input id="fm-name" type="text" autocomplete="off" maxlength="100" list="fm-cust-list" placeholder="Name" /></div>' +
       '<datalist id="fm-cust-list"></datalist>' +
-      '<div class="field"><label for="fm-amount">Amount ₹</label><input id="fm-amount" type="number" inputmode="decimal" placeholder="0" /></div>' +
+      '<div class="field"><label for="fm-amount">Amount ₹</label><input id="fm-amount" type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" placeholder="0.00" /></div>' +
       '<div class="field"><label>Type</label><div class="seg fm-seg" id="fm-type"><button type="button" data-t="credit" class="active">Credit</button><button type="button" data-t="payment">Payment</button></div></div>' +
-      '<div class="field"><label for="fm-note">Note</label><input id="fm-note" type="text" autocomplete="off" placeholder="optional" /></div>' +
+      '<div class="field"><label for="fm-note">Note</label><input id="fm-note" type="text" autocomplete="off" maxlength="500" placeholder="optional" /></div>' +
       '<div class="btn-row"><button class="btn primary" id="fm-save">Save</button><button class="btn ghost" id="fm-cancel">Cancel</button></div>';
-    if (prefill && prefill.onSave) {
-      el('fm-amount').value = prefill.amount;
-      el('fm-note').value = 'Confirmed during day close';
+    if (prefill) {
+      el('fm-name').value = prefill.customerName || '';
+      el('fm-amount').value = prefill.amount || '';
+      el('fm-note').value = prefill.note || (prefill.onSave ? 'Confirmed during day close' : '');
     }
-    var type = 'credit';
+    var type = prefill && prefill.type === 'payment' ? 'payment' : 'credit';
+    Array.prototype.forEach.call(el('fm-type').children, function (b) { b.classList.toggle('active', b.dataset.t === type); });
     Array.prototype.forEach.call(el('fm-type').children, function (b) {
       b.onclick = function () { type = b.dataset.t; Array.prototype.forEach.call(el('fm-type').children, function (x) { x.classList.toggle('active', x === b); }); };
     });
@@ -462,22 +662,24 @@
       el('fm-cust-list').innerHTML = list.map(function (c) { return '<option value="' + esc(c.name) + '"></option>'; }).join('');
     }).catch(function () {});
     el('fm-cancel').onclick = closeForm;
-    el('fm-save').onclick = async function () {
+    el('fm-save').textContent = 'Review entry';
+    el('fm-save').onclick = function () {
       var name = el('fm-name').value.trim(), amt = parseFloat(el('fm-amount').value) || 0, note = el('fm-note').value.trim();
       if (!name) { toast('Enter a customer name', 'warn'); el('fm-name').focus(); return; }
-      if (!(amt > 0)) { toast('Enter a valid amount', 'warn'); el('fm-amount').focus(); return; }
-      el('fm-save').disabled = true;
-      try {
-        var r = await api('/api/transactions', { method: 'POST', body: JSON.stringify({ customerName: name, type: type, amount: amt, note: note }) });
-        toast('Saved — ' + r.customer.name + ' · ' + money(r.transaction.amount)); closeForm(); refreshAll();
-        if (prefill && prefill.onSave) prefill.onSave();
-      } catch (e) { toast(e.message, 'err'); el('fm-save').disabled = false; }
+      if (!(amt > 0) || !Number.isFinite(amt) || Math.abs(Math.round(amt * 100) - amt * 100) > 0.000001) { toast('Enter an amount with up to 2 decimal places', 'warn'); el('fm-amount').focus(); return; }
+      var reviewButton = el('fm-save');
+      reviewButton.disabled = true; reviewButton.textContent = 'Checking balance…';
+      openTransactionReview({ customerName: name, amount: amt, type: type, note: note, source: prefill && prefill.source || 'manual', transcript: prefill && prefill.transcript, onSave: prefill && prefill.onSave })
+        .then(function () {
+          if (el('fm-save') === reviewButton) { reviewButton.disabled = false; reviewButton.textContent = 'Review entry'; }
+        });
     };
     el('form-modal').hidden = false;
     setTimeout(function () { el('fm-name').focus(); }, 60);
   }
 
   function openAddCustomer() {
+    if (el('form-modal').hidden) formReturnFocus = document.activeElement;
     el('fm-title').innerHTML = '<div class="who">Add customer</div><div class="sub">New entry in your ledger</div>';
     el('fm-body').innerHTML =
       '<div class="field"><label for="fm-name">Name</label><input id="fm-name" type="text" autocomplete="off" placeholder="Customer name" /></div>' +
@@ -503,7 +705,7 @@
     window.scrollTo(0, 0);
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) { t.hidden = t.dataset.tab !== name; });
     Array.prototype.forEach.call(document.querySelectorAll('.navbtn'), function (b) { b.classList.toggle('active', b.dataset.go === name); });
-    if (name !== 'home') { el('confirm').hidden = true; el('answer').hidden = true; }
+    if (name !== 'home') el('answer').hidden = true;
     if (name === 'customers') renderCustomers();
     if (name === 'history') renderHistory();
     if (name === 'summary') renderSummary();
@@ -549,6 +751,9 @@
   }
   function doLogout() {
     desk.clear();
+    approvalBusy = false; approvalUncertain = false;
+    el('fm-close').disabled = false;
+    el('form-modal').hidden = true;
     token = null; localStorage.removeItem('bl.token');
     resetToPhone('');
     showLogin();
@@ -557,6 +762,15 @@
     el('shop-name').textContent = shopName || localStorage.getItem('bl.shop') || 'My Shop';
     showApp(); showTab(el('shop-name').textContent === 'Demo Kirana Store' ? 'receipts' : 'home'); setStatus(P().greet); checkApi(); refreshAll();
     setTimeout(function () { try { speak(P().greet); } catch (e) {} }, 500);
+    setTimeout(function () {
+      try {
+        var saved = JSON.parse(sessionStorage.getItem('bl.pendingApproval') || 'null');
+        if (saved && saved.idempotencyKey && saved.customerName && saved.approvalAttempted) {
+          approvalUncertain = true;
+          openTransactionReview(saved);
+        }
+      } catch (e) { clearPendingApproval(); }
+    }, 800);
   }
 
   async function checkApi() {
@@ -566,7 +780,7 @@
 
   /* ------------------------------- startup ------------------------------- */
   function init() {
-    desk = createReceiptDesk({api, money, el, esc, speak, refreshAll, toast, language:()=>LANG, voice:onMicClick, mic:ICON.mic, openManualEntry});
+    desk = createReceiptDesk({api, money, el, esc, speak, refreshAll, toast, language:()=>LANG, voice:onMicClick, mic:ICON.mic, openManualEntry, openVoidReview});
     el('rd-open').onclick = () => showTab('receipts');
     detectVoiceEngine();
     applyTheme(localStorage.getItem('bl.theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
@@ -574,7 +788,6 @@
     el('nav').innerHTML = [['home', ICON.mic, 'Speak'], ['receipts', svg('<path d="M5 3h14v18l-4-2-3 2-3-2-4 2zM8 8h8M8 12h5"/>'), 'Receipts'], ['customers', ICON.users, 'Customers'], ['history', ICON.book, 'History'], ['summary', ICON.chart, 'Summary']]
       .map(function (n) { return '<button class="navbtn' + (n[0] === 'home' ? ' active' : '') + '" data-go="' + n[0] + '"><span class="ic">' + n[1] + '</span>' + n[2] + '</button>'; }).join('');
     el('mic').innerHTML = ICON.mic;
-    el('c-save').innerHTML = ICON.check + '<span>Save</span>';
     el('add-manual').innerHTML = ICON.plus + '<span>Manual entry</span>';
     el('add-cust').innerHTML = ICON.plus + '<span>Add customer</span>';
     el('refresh').innerHTML = ICON.refresh + '<span>Refresh</span>';
@@ -609,11 +822,6 @@
     // app wiring
     el('mic').onclick = onMicClick;
     el('theme').onclick = function () { applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light'); };
-    el('c-save').onclick = function () {
-      pending.customerName = el('c-name').value.trim(); pending.amount = parseFloat(el('c-amount').value) || 0; pending.type = el('c-type').value;
-      if (!pending.customerName || !pending.amount) { toast('Enter a name and amount', 'warn'); return; } commitPending();
-    };
-    el('c-cancel').onclick = function () { pending = null; el('confirm').hidden = true; setStatus('Cancelled. Nothing was saved.'); };
     Array.prototype.forEach.call(el('lang').children, function (b) {
       b.onclick = function () { LANG = b.dataset.lang; localStorage.setItem('bl.lang', LANG); Array.prototype.forEach.call(el('lang').children, function (x) { x.classList.toggle('active', x === b); }); if (el("rd-text")) desk.languageChanged(); else speak(P().greet); };
       b.classList.toggle('active', b.dataset.lang === LANG);
@@ -623,6 +831,16 @@
     el('add-manual').onclick = openManualEntry;
     el('fm-close').onclick = closeForm;
     el('form-modal').onclick = function (e) { if (e.target === el('form-modal')) closeForm(); };
+    el('form-modal').onkeydown = function (e) {
+      if (e.key === 'Escape') { e.preventDefault(); closeForm(); return; }
+      if (e.key !== 'Tab') return;
+      var controls = Array.prototype.slice.call(el('form-modal').querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'))
+        .filter(function (node) { return !node.hidden && node.getClientRects().length; });
+      if (!controls.length) return;
+      var first = controls[0], last = controls[controls.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
     el('refresh').onclick = refreshAll;
     el('logout').onclick = doLogout;
     el('m-close').onclick = closeModal;

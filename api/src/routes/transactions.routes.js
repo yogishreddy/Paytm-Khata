@@ -13,14 +13,30 @@ router.get('/', wrap(async (req, res) => {
   res.json(await ledger.recentTransactions(req.shopId, limit));
 }));
 
+router.get('/latest-active', wrap(async (req, res) => {
+  res.json(await ledger.latestActiveTransaction(req.shopId));
+}));
+
 router.post('/', wrap(async (req, res) => {
-  const name = (req.body.customerName || '').trim();
+  const name = typeof req.body.customerName === 'string' ? req.body.customerName.trim() : '';
   const type = req.body.type;
   const amount = Number(req.body.amount);
   if (!name) throw httpError(400, 'customerName is required');
+  if (name.length > 100) throw httpError(400, 'customerName must be 100 characters or fewer');
   if (type !== 'credit' && type !== 'payment') throw httpError(400, 'type must be credit or payment');
-  if (!(amount > 0)) throw httpError(400, 'amount must be greater than 0');
-  res.status(201).json(await ledger.addTransaction(req.shopId, { customerName: name, type, amount, note: req.body.note }));
+  if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(String(req.body.amount)) || !(amount > 0)) throw httpError(400, 'Enter a valid amount with up to 2 decimal places');
+  if (req.body.expectedBalance !== undefined &&
+      (typeof req.body.expectedBalance !== 'number' || !Number.isFinite(req.body.expectedBalance) || Math.abs(req.body.expectedBalance) > 9999999999.99)) {
+    throw httpError(400, 'expectedBalance must be a valid reviewed balance');
+  }
+  const idempotencyKey = req.get('Idempotency-Key');
+  if (idempotencyKey && !/^[a-zA-Z0-9._:-]{8,128}$/.test(idempotencyKey)) throw httpError(400, 'Invalid Idempotency-Key');
+  if (req.body.note !== undefined && (typeof req.body.note !== 'string' || req.body.note.length > 500)) throw httpError(400, 'note must be 500 characters or fewer');
+  const result = await ledger.addTransaction(req.shopId, {
+    customerName: name, type, amount, note: req.body.note,
+    expectedBalance: req.body.expectedBalance, idempotencyKey,
+  });
+  res.status(result.duplicate ? 200 : 201).json(result);
 }));
 
 // Void a specific entry (kept for audit, excluded from balances).
