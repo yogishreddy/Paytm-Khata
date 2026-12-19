@@ -294,6 +294,22 @@ nav {
 .m-actions { display: flex; gap: 10px; }
 .m-actions .btn { flex: 1; }
 
+/* Shop owner controls for the separate customer facing directory. */
+.public-profile { margin: 12px 0 18px; padding: 16px; }
+.public-profile h3 { margin: 0 0 6px; font-size: 16px; }
+.public-profile .muted { text-align: left; margin: 0 0 16px; line-height: 1.45; }
+.public-profile input:not([type="checkbox"]), .public-profile textarea { width: 100%; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); border-radius: 10px; padding: 11px 12px; font: inherit; margin: 0 0 14px; }
+.public-profile textarea { resize: vertical; }
+.profile-link { display: flex; align-items: center; border: 1px solid var(--line); background: var(--surface-2); border-radius: 10px; padding-left: 12px; margin-bottom: 14px; color: var(--text-3); font-size: 13px; }
+.profile-link input { border: 0 !important; margin: 0 !important; background: transparent !important; }
+.profile-publish { display: flex; align-items: flex-start; gap: 10px; margin: 4px 0 12px; cursor: pointer; }
+.profile-publish input { width: 18px; height: 18px; accent-color: var(--brand); margin-top: 2px; }
+.profile-publish strong, .profile-publish small { display: block; font-size: 13px; }
+.profile-publish small { color: var(--text-3); margin-top: 3px; }
+.profile-status { min-height: 18px; color: var(--text-3); font-size: 12px; }
+.public-profile .quick { flex-wrap: wrap; }
+.public-profile .quick a { text-decoration: none; }
+
 /* passbook ledger rows with running balance */
 .led-head-bal { float: right; text-transform: none; letter-spacing: 0; color: var(--text-3); }
 .led-row { display: grid; grid-template-columns: 1fr auto 72px; gap: 10px; align-items: center; padding: 10px 2px; border-bottom: 1px solid var(--line-soft); font-size: 13px; }

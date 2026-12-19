@@ -41,8 +41,13 @@ function createApp() {
   if (process.env.PUBLIC_DEMO) require('./public-demo')(app);
   else app.use('/api/auth', require('./routes/auth.routes'));
 
+  // Read-only customer directory is public; merchant profile editing still
+  // lives behind the shop session below.
+  app.use('/api/public/shops', require('./routes/public-shops.routes'));
+
   // Everything below requires a valid shop session.
   app.use('/api', requireAuth);
+  app.use('/api/shop-profile', require('./routes/shop-profile.routes'));
   app.use('/api/customers', require('./routes/customers.routes'));
   app.use('/api/transactions', require('./routes/transactions.routes'));
   app.use('/api/receipts', require('./routes/receipts.routes'));
@@ -53,6 +58,7 @@ function createApp() {
   if (process.env.STATIC_DIR) {
     const dir = process.env.STATIC_DIR;
     app.use(express.static(dir));
+    app.get(['/user', '/user/:slug'], (_req, res) => res.sendFile(path.join(dir, 'user.html')));
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/api') || req.path.startsWith('/stt')) return next();
       if (req.path === '/user/') return res.redirect(308, '/user');

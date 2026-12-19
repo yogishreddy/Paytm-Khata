@@ -1,7 +1,7 @@
 /* Paytm Khata service worker — installable PWA with an offline app shell. */
-var CACHE = 'paytm-khata-v15';
+var CACHE = 'paytm-khata-v16';
 var SHELL = [
-  '/', '/index.html', '/user', '/styles.css?v=14', '/receipts.css?v=14', '/receipts.js?v=14', '/app.js?v=14',
+  '/', '/index.html', '/user', '/user.html', '/user.css?v=1', '/user.js?v=1', '/styles.css?v=14', '/receipts.css?v=14', '/receipts.js?v=14', '/app.js?v=14',
   '/manifest.webmanifest', '/icons/icon.svg',
 ];
 
@@ -25,7 +25,7 @@ self.addEventListener('fetch', function (e) {
 
   // Navigations: serve cached shell when offline.
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).catch(function () { return caches.match('/index.html'); }));
+    e.respondWith(fetch(req).catch(function () { return caches.match(url.pathname.indexOf('/user') === 0 ? '/user.html' : '/index.html'); }));
     return;
   }
 

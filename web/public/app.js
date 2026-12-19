@@ -347,6 +347,37 @@
         statCard("Today's entries", String(s.countToday), '') + statCard('Outstanding', money(s.totalOutstanding), 'accent');
     } catch (e) { el('summary').innerHTML = '<p class="empty">Could not load summary.</p>'; }
     try { renderChart(await api('/api/trend?days=7')); } catch (e) { el('chart').innerHTML = ''; }
+    loadShopProfile();
+  }
+  async function loadShopProfile() {
+    try {
+      var profile = await api('/api/shop-profile');
+      el('profile-name').value = profile.displayName;
+      el('profile-slug').value = profile.slug;
+      el('profile-description').value = profile.description;
+      el('profile-address').value = profile.address;
+      el('profile-phone').value = profile.publicPhone;
+      el('profile-published').checked = profile.published;
+      el('profile-preview').href = profile.published ? '/user/' + encodeURIComponent(profile.slug) : '/user';
+      el('profile-preview').textContent = profile.published ? 'Preview public profile' : 'View customer directory';
+      el('profile-status').textContent = profile.published ? 'Your profile is published.' : 'Your profile is private until you publish it.';
+    } catch (error) { el('profile-status').textContent = 'Could not load shop profile: ' + error.message; }
+  }
+  async function saveShopProfile() {
+    var button = el('profile-save'); button.disabled = true;
+    el('profile-status').textContent = 'Saving…';
+    try {
+      var data = await api('/api/shop-profile', {method:'PUT', body:JSON.stringify({
+        displayName:el('profile-name').value, slug:el('profile-slug').value, description:el('profile-description').value,
+        address:el('profile-address').value, publicPhone:el('profile-phone').value,
+        published:el('profile-published').checked,
+      })});
+      el('profile-preview').href = data.published ? '/user/' + encodeURIComponent(data.slug) : '/user';
+      el('profile-preview').textContent = data.published ? 'Preview public profile' : 'View customer directory';
+      el('profile-status').textContent = data.published ? 'Published. Open your public shop profile.' : 'Saved privately. Publish it when you are ready.';
+      toast('Shop profile saved');
+    } catch (error) { el('profile-status').textContent = error.message; toast(error.message, 'err'); }
+    finally { button.disabled = false; }
   }
   function statCard(label, value, cls) { return '<div class="stat ' + cls + '"><div class="v">' + value + '</div><div class="l">' + label + '</div></div>'; }
   function renderChart(data) {
@@ -792,6 +823,7 @@
     el('add-cust').innerHTML = ICON.plus + '<span>Add customer</span>';
     el('refresh').innerHTML = ICON.refresh + '<span>Refresh</span>';
     el('logout').innerHTML = ICON.logout + '<span>Log out</span>';
+    el('profile-save').onclick = saveShopProfile;
 
     // login wiring
     el('send-otp').onclick = function () { var p = el('phone').value.replace(/\D/g, ''); if (p.length !== 10) { loginErr('Enter a 10-digit number'); return; } requestOtp(p); };

@@ -121,6 +121,23 @@
           <div class="legend"><span><i style="background:var(--credit)"></i>Credit given</span><span><i style="background:var(--pay)"></i>Collected</span></div>
         </div>
         <div class="section-title">Settings</div>
+        <div class="public-profile card">
+          <h3>Customer-facing shop profile</h3>
+          <p class="muted">Only details you add here appear in the public shop directory. Your customer list and ledger remain private.</p>
+          <label class="lbl" for="profile-name">Shop name customers will see</label>
+          <input id="profile-name" maxlength="100" placeholder="Shop name">
+          <label class="lbl" for="profile-slug">Your public shop link</label>
+          <div class="profile-link"><span>/user/</span><input id="profile-slug" maxlength="60" autocomplete="off" placeholder="my-local-shop"></div>
+          <label class="lbl" for="profile-description">About your shop</label>
+          <textarea id="profile-description" maxlength="500" rows="3" placeholder="What can customers find at your shop?"></textarea>
+          <label class="lbl" for="profile-address">Area or address</label>
+          <input id="profile-address" maxlength="200" placeholder="Area, city">
+          <label class="lbl" for="profile-phone">Public contact number (optional)</label>
+          <input id="profile-phone" type="tel" inputmode="numeric" maxlength="10" placeholder="10-digit number">
+          <label class="profile-publish"><input id="profile-published" type="checkbox"> <span><strong>Show my shop in the customer directory</strong><small>Customers can view only this public profile.</small></span></label>
+          <p id="profile-status" class="profile-status" role="status"></p>
+          <div class="quick"><button id="profile-save" class="btn primary">Save shop profile</button><a id="profile-preview" class="btn ghost" href="/user" target="_blank" rel="noopener">View customer directory</a></div>
+        </div>
         <div class="quick"><button id="refresh" class="with-ico"></button><button id="logout" class="with-ico"></button></div>
       </section>
     </main>

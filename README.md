@@ -1,6 +1,8 @@
 # Paytm Khata
 
-[Open the user-facing app](https://paytm-khata.onrender.com/user) · [Open the judging demo](https://paytm-khata.onrender.com/) · Fictional data only · Select **Try the demo shop** and open **QR-1042**.
+[Customer shop directory](https://paytm-khata.onrender.com/user) · [Merchant ledger app](https://paytm-khata.onrender.com/) · Fictional data only · Select **Try the demo shop** and open **QR-1042**.
+
+The two paths have different roles. `/` is the merchant workspace for customer records, balances, receipts, and approvals. `/user` is a public shop directory; customers can search published shops and open `/user/:shopSlug`. A shop appears only after its owner opts in from **Summary → Customer-facing shop profile**. The public endpoints return only the profile fields the shop owner chose to share; they never expose customer or ledger data.
 
 **One QR payment, two entries.** A shopkeeper says how much of Ravi’s ₹1,000 payment covered groceries. Khata separates ₹300 of sales from ₹700 of old dues and shows Ravi’s balance falling from ₹1,500 to ₹800. The merchant must confirm before anything is posted.
 
@@ -33,6 +35,13 @@ Run `npm test` from api for parser and receipt tests. For all integration tests 
 Yogish Reddy Dwarampuid and Bobby Nandigam. Based on [Bobby Nandigam’s BoliLedger](https://github.com/bobby-nandigam/BoliLedger) under the [MIT license](LICENSE). The earlier ledger deck and video cover the original product. Use the one-page pitch above for the receipt demo.
 
 ## Architecture
+
+- **Merchant side (`/`)** — authenticated shop workspace for customer records and
+  ledger actions. Shop owners control whether their public profile is listed.
+- **Customer side (`/user`)** — read-only directory and public shop profiles.
+  Profile data is opt-in and stored separately from customer and transaction
+  records. `GET /api/public/shops` and `GET /api/public/shops/:slug` return only
+  published profile fields; profile editing requires the merchant session.
 
 ```
 ┌────────────┐     /api/*      ┌───────────────┐      SQL      ┌──────────────┐
@@ -91,13 +100,15 @@ Reset everything (including data): `docker compose down -v`.
 Tap any customer for their **ledger, consent toggle, WhatsApp reminder, and CSV
 statement**.
 
-## REST API (all `/api/*` except auth require a Bearer token)
+## REST API (private routes require a Bearer token; public directory routes are read-only)
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET  | `/api/health` · `/api/ready` | Liveness · readiness |
+| GET | `/api/public/shops?q=` · `/api/public/shops/:slug` | Public, read-only directory and published shop profile |
 | POST | `/api/auth/request-otp` | Start phone login `{phone}` |
 | POST | `/api/auth/verify-otp` | `{phone, code}` → JWT + shop |
+| GET · PUT | `/api/shop-profile` | Read/update the authenticated shop's public profile and publish setting |
 | GET  | `/api/customers` | Customers with live balances |
 | POST | `/api/customers` | Add `{name, phone?}` |
 | GET  | `/api/customers/:id` | Customer + their ledger |
