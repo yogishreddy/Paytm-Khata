@@ -5,7 +5,7 @@ const { httpError } = require('../auth');
 
 const router = express.Router();
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
-const RESERVED = new Set(['user', 'api', 'admin', 'login', 'assets']);
+const RESERVED = new Set(['user', 'api', 'admin', 'login', 'assets', 'demo-kirana-store']);
 
 router.get('/', wrap(async (req, res) => {
   const { rows } = await db.query(
