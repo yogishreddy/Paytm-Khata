@@ -7,10 +7,22 @@ const log = require('./logger');
 // Runs only when there are no shops yet.
 async function seedDemo() {
   const { rows } = await db.query('SELECT count(*)::int AS n FROM shops');
-  if (rows[0].n > 0) return;
-
-  await createShop(demoPhone);
-  log.info('seeded demo shop');
+  let demo;
+  if (rows[0].n === 0) {
+    demo = await createShop(demoPhone);
+    log.info('seeded demo shop');
+  } else {
+    const existing = await db.query('SELECT id FROM shops WHERE owner_phone=$1', [demoPhone]);
+    demo = existing.rows[0];
+  }
+  if (demo) {
+    await db.query(
+      `INSERT INTO shop_profiles (shop_id,slug,display_name,description,address,public_phone,published)
+       VALUES ($1,$2,$3,$4,$5,NULL,true) ON CONFLICT (shop_id) DO NOTHING`,
+      [demo.id, 'demo-kirana-store', 'Demo Kirana Store',
+        'A sample neighborhood shop profile. This listing uses fictional demo data.', 'Demo location']
+    );
+  }
 }
 
 async function createShop(owner) {

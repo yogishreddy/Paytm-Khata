@@ -10,7 +10,7 @@
   function renderShops(shops) {
     directory.innerHTML = shops.map(function (shop) {
       var summary = shop.description || 'View shop details and contact information.';
-      return '<a class="shop-card" href="/user/' + encodeURIComponent(shop.slug) + '" data-slug="' + esc(shop.slug) + '"><span class="avatar">' + esc((shop.display_name || 'S').slice(0,1).toUpperCase()) + '</span><h2>' + esc(shop.display_name) + '</h2><p>' + esc(summary) + '</p>' + (shop.address ? '<div class="place">' + esc(shop.address) + '</div>' : '') + '</a>';
+      return '<a class="shop-card" href="/user/' + encodeURIComponent(shop.slug) + '" data-slug="' + esc(shop.slug) + '"><span class="avatar">' + esc((shop.display_name || 'S').slice(0,1).toUpperCase()) + '</span><span class="shop-info"><h2>' + esc(shop.display_name) + '</h2><p>' + esc(summary) + '</p>' + (shop.address ? '<span class="place">' + esc(shop.address) + '</span>' : '') + '</span><span class="chevron" aria-hidden="true">›</span></a>';
     }).join('');
     status.textContent = shops.length ? shops.length + (shops.length === 1 ? ' shop' : ' shops') + ' available' : 'No published shops found. Try another search.';
   }
@@ -28,7 +28,7 @@
       var response = await fetch('/api/public/shops/' + encodeURIComponent(slug));
       if (!response.ok) throw new Error('not found');
       var shop = await response.json();
-      profile.innerHTML = '<article class="profile"><button class="back" type="button">← All shops</button><span class="avatar">' + esc((shop.display_name || 'S').slice(0,1).toUpperCase()) + '</span><h1>' + esc(shop.display_name) + '</h1><p class="profile-copy">' + esc(shop.description || 'This shop has not added a description yet.') + '</p>' + (shop.address ? '<div class="detail"><b>Location</b>' + esc(shop.address) + '</div>' : '') + (shop.public_phone ? '<div class="detail"><b>Contact</b><a href="tel:' + esc(shop.public_phone) + '">' + esc(shop.public_phone) + '</a></div>' : '') + '</article>';
+      profile.innerHTML = '<article class="profile"><button class="back" type="button">← All shops</button><div class="profile-identity"><span class="avatar">' + esc((shop.display_name || 'S').slice(0,1).toUpperCase()) + '</span><span class="eyebrow">SHOP PROFILE</span></div><h1>' + esc(shop.display_name) + '</h1><p class="profile-copy">' + esc(shop.description || 'This shop has not added a description yet.') + '</p>' + (shop.address ? '<div class="detail"><b>Location</b><span>' + esc(shop.address) + '</span></div>' : '') + (shop.public_phone ? '<div class="detail"><b>Contact</b><a href="tel:' + esc(shop.public_phone) + '">' + esc(shop.public_phone) + '</a></div>' : '') + '</article>';
       profile.querySelector('.back').addEventListener('click', function () { history.pushState({}, '', '/user'); loadShops(search.value); });
       status.textContent = '';
     } catch (_) { profile.hidden = true; directory.hidden = false; status.textContent = 'This shop profile is unavailable.'; status.className = 'status error'; }

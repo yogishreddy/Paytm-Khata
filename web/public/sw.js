@@ -1,7 +1,7 @@
 /* Paytm Khata service worker — installable PWA with an offline app shell. */
-var CACHE = 'paytm-khata-v16';
+var CACHE = 'paytm-khata-v17';
 var SHELL = [
-  '/', '/index.html', '/user', '/user.html', '/user.css?v=1', '/user.js?v=1', '/styles.css?v=14', '/receipts.css?v=14', '/receipts.js?v=14', '/app.js?v=14',
+  '/', '/index.html', '/user', '/user.html', '/user.css?v=2', '/user.js?v=2', '/styles.css?v=14', '/receipts.css?v=14', '/receipts.js?v=14', '/app.js?v=14',
   '/manifest.webmanifest', '/icons/icon.svg',
 ];
 
