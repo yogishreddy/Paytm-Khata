@@ -16,6 +16,7 @@ async function seedDemo() {
     )).rows[0];
 
     const custRows = [
+      ['Ravi', null, false],
       ['Ramesh', '98xxxxxx01', true],
       ['Sita', '98xxxxxx02', true],
       ['Anil', '98xxxxxx03', false],
@@ -30,7 +31,12 @@ async function seedDemo() {
       )).rows[0].id;
     }
 
+    await c.query(`INSERT INTO receipts (shop_id,reference,amount,status) VALUES
+      ($1,'QR-1042',1000,'SUCCESS'),($1,'QR-1039',1000,'PENDING'),
+      ($1,'QR-1036',450,'SUCCESS')`, [shop.id]);
+
     const tx = [
+      ['Ravi', 'credit', 1500, 'Opening balance', "now() - interval '7 days'"],
       ['Ramesh', 'credit', 350, 'groceries', "now() - interval '6 days'"],
       ['Ramesh', 'payment', 150, '', "now() - interval '2 days'"],
       ['Ramesh', 'credit', 90, 'biscuits', "now() - interval '3 hours'"],

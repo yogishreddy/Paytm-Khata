@@ -1,5 +1,5 @@
 /*
- * BoliLedger NLU — server-side, single source of truth.
+ * Paytm Khata NLU — server-side, single source of truth.
  * Turns a spoken sentence (Telugu / Hindi / English, incl. code-switching)
  * into a structured intent. Pure, dependency-free.
  *

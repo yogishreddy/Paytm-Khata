@@ -1,12 +1,32 @@
-# BoliLedger — Voice-First Business Memory for India
+# Paytm Khata
 
-**Links** — [Code (GitHub)](https://github.com/bobby-nandigam/BoliLedger) · [Demo video (YouTube)](https://youtube.com/shorts/YQT1_UBgwQ0) · [Pitch deck (PDF)](pitch/BoliLedger-Pitch.pdf)
+**One QR payment, two entries.** A shopkeeper says how much of Ravi’s ₹1,000 payment covered groceries. Khata separates ₹300 of sales from ₹700 of old dues and shows Ravi’s balance falling from ₹1,500 to ₹800. The merchant must confirm before anything is posted.
 
-A production-shaped, multi-tenant, fully Dockerized application. Indian
-shopkeepers **sign in with their phone** and **speak** in Telugu, Hindi or
-English (mixed is fine) to record customer credit (*udhaar*), payments and
-balances. Every money entry is **repeated back and confirmed** before saving;
-unclear amounts/names trigger a re-ask instead of a guess.
+[One-page pitch](pitch/Khata-Split.pdf) · [Case study](CASE-STUDY.md) · [Three-minute walkthrough](DEMO.md)
+
+## Start the Bengaluru demo
+
+Use Node.js 22+ and Chrome. On Windows double-click **Rehearse.cmd**. On other systems run the following from the repository root.
+
+```sh
+cd api
+npm ci --include=dev
+npm run rehearse
+```
+
+Open http://127.0.0.1:4180 → **Try the demo shop** → **QR-1042**. Switch between Telugu, Hindi and English before editing the sample. Tap **Suggest split** or speak with the microphone. Try “Ravi 300” to get a follow-up question. Restart rehearsal for a fresh ledger. Use `npm run demo` instead to keep records locally between sessions.
+
+The browser may send audio to a speech service. Use fictional data only. Typed splits work without internet once installed. There is no live Paytm connection. Demo OTPs are exposed. Keep the demo on localhost.
+
+## What powers it
+
+A local nearest-neighbour classifier matches phrases to sale and repayment categories. The API checks amounts in paise, locks the receipt and customer, and saves both portions in one database transaction. A partial unique index guards against duplicate posting. Look in [split.js](api/src/split.js) and [receipts.routes.js](api/src/routes/receipts.routes.js).
+
+Run `npm test` from api for parser and receipt tests. For all integration tests set BOLI_LOCAL=test and DATABASE_URL=embedded. Run `npm run test:mobile` with Chrome installed.
+
+## Credits
+
+Yogish Reddy Dwarampuid and Bobby Nandigam. Based on [Bobby Nandigam’s BoliLedger](https://github.com/bobby-nandigam/BoliLedger) under the [MIT license](LICENSE). The earlier ledger deck and video cover the original product. Use the one-page pitch above for the receipt demo.
 
 ## Architecture
 
@@ -41,7 +61,7 @@ unclear amounts/names trigger a re-ask instead of a guess.
 ## Run it
 
 ```bash
-cd ~/BoliLedger
+cd ~/Paytm-Khata
 cp .env.example .env     # optional — defaults work
 docker compose up --build
 ```
@@ -102,6 +122,6 @@ balance recompute, audit-safe void, reminder consent gate, validation, CSV.
   `sendOtp()` in `api/src/auth.js` with a real SMS provider (MSG91 / Gupshup /
   Twilio). Everything else is already provider-agnostic.
 - Speech recognition uses the browser Web Speech API (Chrome routes audio to
-  Google). All data, logic and NLU are on-device; swap the recognizer in
+  Google). The application server handles ledger data and NLU; swap the recognizer in
   `web/public/app.js` (`startListening`) for Whisper.cpp / Vosk to go fully
   offline.

@@ -1,0 +1,65 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+process.env.BOLI_LOCAL='test';
+process.env.LOG_LEVEL='silent';
+process.env.EXPOSE_OTP='true';
+process.env.STATIC_DIR=require('path').resolve(__dirname,'../../web/public');
+const db=require('../src/db');
+(async()=>{
+  await db.runMigrations();
+  await require('../src/seed').seedDemo();
+  const app=require('../src/app').createApp();
+  const server=app.listen(0,'127.0.0.1');
+  await require('events').once(server,'listening');
+  let b;
+  try{
+    b=await chromium.launch({channel:'chrome'});
+    const p=await b.newPage({viewport:{width:390,height:844}});
+    p.setDefaultTimeout(4500);
+    p.on('pageerror',err=>console.error(err.message));
+    await p.route('https://**/*',r=>r.abort());
+    await p.goto('http://127.0.0.1:'+server.address().port);
+    await p.click('#demo-login');
+    await p.getByText('QR-1042',{exact:true}).click();
+    await p.click('#rd-parse');
+    await p.waitForSelector('#rd-post:enabled');
+    if(process.env.PREVIEW)await p.screenshot({path:process.env.PREVIEW});
+    assert.match(await p.innerText('#rd-calc'),/₹800/);
+    assert(await p.evaluate(()=>document.body.scrollWidth<=390));
+    for(const lang of ['te-IN','hi-IN','en-IN']){
+      await p.click('[data-lang="'+lang+'"]');
+      await p.click('#rd-parse');
+      await p.waitForSelector('#rd-post:enabled');
+      assert.equal(await p.inputValue('#rd-sale'),'300');
+      assert.equal(await p.inputValue('#rd-paid'),'700');
+    }
+    await p.fill('#rd-text','Ravi 300');
+    await p.click('#rd-parse');
+    await p.waitForSelector('#rd-clarify:visible');
+    assert(await p.isDisabled('#rd-post'));
+    await p.click('#rd-clarify button:first-child');
+    assert.equal(await p.inputValue('#rd-paid'),'700');
+    await p.fill('#rd-sale','350');
+    assert.equal(await p.inputValue('#rd-paid'),'650');
+    await p.fill('#rd-sale','300');
+    await p.click('#rd-post');
+    await p.getByText('Ravi · Posted').waitFor();
+    await p.click('#rd-close');
+    await p.click('#rd-example');
+    assert.match(await p.innerText('#rd-diff'),/₹800/);
+    await p.click('#rd-resolve');
+    await p.fill('#fm-name','Anil');
+    await p.click('#fm-save');
+    await p.getByText('Books match').waitFor();
+    await p.click('#rd-back');
+    await p.getByText('Ravi · Posted').click();
+    p.once('dialog',d=>d.accept());
+    await p.click('#rd-void');
+    await p.getByText('QR-1042',{exact:true}).click();
+    await p.fill('#rd-text','Ravi 700 old dues');
+    await p.click('#rd-parse');
+    await p.waitForSelector('#rd-post:enabled');
+    assert.match(await p.innerText('#rd-calc'),/₹800/);
+    console.log('PASS Telugu, Hindi, English, clarification, mobile review, edit, confirm, day close, void, reopen');
+  }finally{if(b)await b.close();server.close();await db.close()}
+})().catch(e=>{console.error(e);process.exit(1)});

@@ -8,11 +8,12 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icons/icon.svg" />
-  <title>BoliLedger</title>
+  <title>Paytm Khata</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=9" />
+  <link rel="stylesheet" href="styles.css?v=12" />
+  <link rel="stylesheet" href="receipts.css?v=12" />
 </head>
 <body>
   <!-- ===================== LOGIN ===================== -->
@@ -24,8 +25,8 @@
           <path d="M9 8h6M9 10.8h4.2c1.4 0 1.4 2.2 0 2.2H10.2l3.3 3.2"/>
         </svg>
       </div>
-      <h2>BoliLedger</h2>
-      <p class="muted">Sign in to your shop with your mobile number.</p>
+      <h2>Paytm Khata</h2>
+      <p class="muted">One QR payment. Separate new sales from old dues by voice.</p>
 
       <div id="step-phone">
         <label class="lbl" for="phone">Mobile number</label>
@@ -58,15 +59,15 @@
           </svg>
         </div>
         <div>
-          <h1>BoliLedger</h1>
-          <p id="shop-name">Bolkar hisaab · బోలి లెడ్జర్</p>
+          <h1>Paytm Khata</h1>
+          <p id="shop-name">Speak your khata</p>
         </div>
       </div>
       <div class="header-tools">
         <div class="seg" id="lang" role="tablist" aria-label="Language">
           <button data-lang="en-IN" class="active">EN</button>
-          <button data-lang="hi-IN">हिं</button>
-          <button data-lang="te-IN">తె</button>
+          <button data-lang="hi-IN">हिंदी</button>
+          <button data-lang="te-IN">తెలుగు</button>
         </div>
         <button class="icon-btn" id="theme" aria-label="Toggle theme" title="Toggle theme">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
@@ -75,10 +76,12 @@
     </header>
 
     <main>
+      <section class="tab" data-tab="receipts" id="receipt-desk" hidden></section>
       <section class="tab" data-tab="home">
         <div id="nosr" class="banner" hidden>Microphone recording is not available in this browser. You can still use the manual buttons below.</div>
         <div id="apidown" class="banner" hidden>Can't reach the server. Make sure the backend is running.</div>
 
+        <button id="rd-open" class="rd-close">Split a payment or reconcile sales <span>→</span></button>
         <div class="mic-stage">
           <div class="mic-ring" id="ring">
             <button id="mic" aria-label="Tap to speak" aria-pressed="false"></button>
@@ -163,6 +166,7 @@
   </div>
 
   <div id="toasts"></div>
-  <script src="app.js?v=9"></script>
+  <script src="receipts.js?v=12"></script>
+  <script src="app.js?v=12"></script>
 </body>
 </html>

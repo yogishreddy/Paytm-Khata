@@ -5,13 +5,14 @@ const { Pool } = require('pg');
 const { databaseUrl } = require('./config');
 const log = require('./logger');
 
-const pool = new Pool({ connectionString: databaseUrl, max: 10, idleTimeoutMillis: 30000 });
-pool.on('error', (err) => log.error({ err: err.message }, 'idle pg client error'));
+const pool = process.env.BOLI_LOCAL ? require('./local-pg') : new Pool({ connectionString: databaseUrl, max: 10, idleTimeoutMillis: 30000 });
+pool.on?.('error', (err) => log.error({ err: err.message }, 'idle pg client error'));
 
 function query(text, params) { return pool.query(text, params); }
 
 // Run fn inside a transaction, rolling back on throw.
 async function withTx(fn) {
+  if (pool.transaction) return pool.transaction(fn);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');

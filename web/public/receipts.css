@@ -1,0 +1,50 @@
+html[data-theme="light"] #receipt-desk,html[data-theme="light"] .rd-close {--pay:#096348}
+#receipt-desk {font-size:14px; line-height:1.45; padding-top:6px}
+#receipt-desk button,.rd-close {cursor:pointer;font-family:inherit}
+#receipt-desk button:disabled {opacity:.55;cursor:default}
+.rd-hero {border-radius:22px;padding:20px 22px;background:radial-gradient(circle at 98% 0%,#218074 0,transparent 54%),linear-gradient(135deg,#113e3e,#09302f);color:#c2e8dc;box-shadow:0 8px 20px #174d3c18;font-size:13px}
+.rd-cap {font-size:11px;font-weight:800;letter-spacing:1.6px}
+.rd-hero .rd-cap {color:#83f1ce}
+.rd-hero button {border:none;background:transparent;color:inherit;font-size:12px}
+.rd-value {font-size:38px;letter-spacing:-1.4px;line-height:1.25;font-weight:800;color:white;margin-top:10px}
+.rd-stats {border-top:1px solid #ccffef32;margin-top:18px;padding-top:15px;display:grid;grid-template-columns:1fr 1fr}
+.rd-stats b {display:block;color:white;font-size:19px}
+.rd-line,.rd-actions,.rd-close {display:flex;align-items:center;gap:10px;justify-content:space-between}
+.rd-close {width:100%;border:1px solid var(--line);background:var(--pay-soft);color:var(--pay);margin:12px 0 22px;padding:13px 15px;border-radius:14px;font-size:14px;font-weight:700}
+.rd-close span {font-size:20px}
+.rd-title h2,.rd-card h2 {font-size:18px;letter-spacing:-.5px}
+.rd-link {border:0;background:none;color:var(--pay);padding:6px 0;font-size:14px;font-weight:700}
+.rd-back {margin-bottom:10px}
+.rd-help {font-size:13px;color:var(--text-2);margin:7px 0 15px}
+.rd-list,.rd-card {padding:0 15px;background:var(--surface);border:1px solid var(--line);border-radius:18px;margin:12px 0}
+.rd-card {padding:16px}
+.rd-item {border:none;background:none;display:flex;gap:12px;align-items:center;width:100%;color:var(--text);text-align:left;font-size:16px;padding:16px 0}
+.rd-item+.rd-item {border-top:1px solid var(--line)}
+.rd-item:hover:not(:disabled),.rd-link:hover {color:var(--brand)}
+.rd-icon {width:40px;height:40px;border-radius:13px;background:var(--pay-soft);color:var(--pay);display:grid;place-items:center;font-size:22px;font-weight:600}
+.rd-ref {flex:1;font-size:14px;overflow-wrap:anywhere;min-width:0}
+.rd-ref small {display:block;color:var(--text-2);margin-top:2px;font-size:12px}
+.rd-card label {display:block;flex:1;min-width:0;font-size:13px;font-weight:600;color:var(--text-2)}
+.rd-card input,.rd-card select,.rd-card textarea {font:inherit;font-size:15px;line-height:1.4;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%;margin:5px 0 12px;display:block}
+.rd-card textarea {resize:vertical;font-weight:400}
+.rd-actions button {min-height:46px;padding:10px 3px;font-size:14px}
+.rd-card .rd-line {padding:8px 0;font-size:14px}
+.rd-card .btn.wide {margin:12px 0 0}
+.rd-track {overflow:hidden;border-radius:6px;background:var(--brand);height:7px;margin:5px 0}
+.rd-track i {display:block;height:100%;background:#45bafa}
+#rd-error {color:var(--danger);margin:6px 0}
+#rd-diff {color:var(--pay);border-top:1px solid var(--line);margin-top:10px}
+#rd-diff .rd-line:last-child {font-size:17px}
+.rd-hero {background:radial-gradient(ellipse at 110% 130%,#00baf2,transparent 63%),linear-gradient(118deg,#06205b,#064887);color:#dff5ff}
+.rd-hero .rd-cap {color:#8fe6ff}
+.rd-actions button {flex:1}
+.rd-track {height:10px;margin:10px 0}
+#rd-calc .rd-line:last-child {color:var(--pay);border-top:1px solid var(--line);font-size:16px}
+#rd-clarify {margin-bottom:14px}
+#rd-clarify button {border-color:var(--pay);color:var(--pay)}
+@media(max-width:420px){
+  #lang button {padding:6px}
+  .header-tools {gap:4px}
+  header .logo {display:none}
+  .rd-card {padding:12px}
+}

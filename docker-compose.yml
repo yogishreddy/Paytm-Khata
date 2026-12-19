@@ -47,7 +47,7 @@ services:
   web:
     build: ./web
     # THE app. Open http://localhost:8080 — this single public port serves the
-    # full BoliLedger UI and proxies the API/voice behind it.
+    # full Paytm Khata UI and proxies the API/voice behind it.
     ports:
       - "${WEB_PORT:-8080}:80"
     depends_on:

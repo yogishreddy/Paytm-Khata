@@ -1,4 +1,4 @@
-# Deploying BoliLedger
+# Deploying Paytm Khata
 
 ## Local / any Docker host (full stack incl. self-hosted Whisper)
 

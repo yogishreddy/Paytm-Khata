@@ -1,4 +1,4 @@
-# Render blueprint — deploy BoliLedger straight from the GitHub repo.
+# Render blueprint — deploy Paytm Khata straight from the GitHub repo.
 # In Render: New + → Blueprint → pick bobby-nandigam/BoliLedger → Apply.
 #
 # This provisions a managed PostgreSQL and ONE public web service that serves

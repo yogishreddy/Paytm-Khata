@@ -1,7 +1,7 @@
-/* BoliLedger service worker — installable PWA with an offline app shell. */
-var CACHE = 'boliledger-v9';
+/* Paytm Khata service worker — installable PWA with an offline app shell. */
+var CACHE = 'paytm-khata-v12';
 var SHELL = [
-  '/', '/index.html', '/styles.css?v=9', '/app.js?v=9',
+  '/', '/index.html', '/styles.css?v=12', '/receipts.css?v=12', '/receipts.js?v=12', '/app.js?v=12',
   '/manifest.webmanifest', '/icons/icon.svg',
 ];
 

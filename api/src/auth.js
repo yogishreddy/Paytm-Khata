@@ -31,7 +31,7 @@ async function requestOtp(rawPhone) {
 // Placeholder delivery. Replace with a provider call in production.
 async function sendOtp(phone, code) {
   if (cfg.exposeOtp) log.info(`OTP for ${phone}: ${code}`);
-  // else: await smsProvider.send(phone, `Your BoliLedger code is ${code}`);
+  // else: await smsProvider.send(phone, `Your Paytm Khata code is ${code}`);
 }
 
 async function verifyOtp(rawPhone, rawCode) {

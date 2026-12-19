@@ -1,4 +1,4 @@
-"""BoliLedger STT microservice — self-hosted faster-whisper (CTranslate2).
+"""Paytm Khata STT microservice — self-hosted faster-whisper (CTranslate2).
 
 Receives a short recorded audio clip, returns the transcript. Runs fully
 locally on CPU (int8). The model is loaded once at startup and cached in a
@@ -16,7 +16,7 @@ COMPUTE = os.environ.get("WHISPER_COMPUTE", "int8")
 # Load once at import so readiness reflects a usable model.
 model = WhisperModel(MODEL_NAME, device="cpu", compute_type=COMPUTE)
 
-app = FastAPI(title="BoliLedger STT")
+app = FastAPI(title="Paytm Khata STT")
 
 
 @app.get("/stt/health")

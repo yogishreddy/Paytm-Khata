@@ -6,3 +6,5 @@
 **/__pycache__/
 api/node_modules/
 node_modules/
+
+api/.local-shop/

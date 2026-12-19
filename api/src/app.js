@@ -44,6 +44,7 @@ function createApp() {
   app.use('/api', requireAuth);
   app.use('/api/customers', require('./routes/customers.routes'));
   app.use('/api/transactions', require('./routes/transactions.routes'));
+  app.use('/api/receipts', require('./routes/receipts.routes'));
   app.use('/api', require('./routes/reports.routes'));
 
   // Single-service production mode (e.g. Render): also serve the built

@@ -1,4 +1,4 @@
-/* BoliLedger frontend — auth, REST client, speech I/O, ledger UI, PWA. */
+/* Paytm Khata frontend — auth, REST client, speech I/O, ledger UI, PWA. */
 (function () {
   'use strict';
 
@@ -8,7 +8,7 @@
   var LANG = localStorage.getItem('bl.lang') || 'en-IN';
   var pending = null;
   var loginPhone = '';
-  var authBusy = false;
+  var authBusy = false, desk, receiptVoice = false;
 
   /* ----------------------------- API client ----------------------------- */
   async function api(path, opts) {
@@ -86,7 +86,7 @@
   function el(id) { return document.getElementById(id); }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]; }); }
   function money(n) { return '₹' + Number(n).toLocaleString('en-IN'); }
-  function setStatus(t) { if (el('status')) el('status').textContent = t; }
+  function setStatus(t) { if (receiptVoice && el('rd-message')) el('rd-message').textContent = t; if (el('status')) el('status').textContent = t; }
   function initials(name) { var p = name.trim().split(/\s+/); return (p[0][0] + (p[1] ? p[1][0] : '')).toUpperCase(); }
   function avatarColor(name) { var h = 0; for (var i = 0; i < name.length; i++) h = name.charCodeAt(i) + ((h << 5) - h); return 'hsl(' + (Math.abs(h) % 360) + ' 55% 48%)'; }
   function toast(msg, kind) {
@@ -125,11 +125,12 @@
   // Tap-to-talk: record the mic, auto-stop on silence, POST the clip to the
   // local faster-whisper service (/stt/transcribe), feed transcript to interpret.
   // Forced to 'en' so Hindi/Telugu is romanized to Latin, matching the roman NLU.
-  var STT_LANG = 'en';
+
   var media = { rec: null, chunks: [], stream: null, ctx: null, raf: 0, recording: false, speechSeen: false, lastSound: 0, start: 0 };
   function micSupported() { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder); }
 
   function setMic(on) {
+    if (el('rd-mic')) el('rd-mic').classList.toggle('primary', on);
     media.recording = on;
     el('mic').classList.toggle('on', on);
     el('mic').innerHTML = on ? ICON.stop : ICON.mic;
@@ -192,7 +193,7 @@
     if (!media.chunks.length || !media.speechSeen) { setStatus('I did not hear anything — tap the mic and speak.'); return; }
     setStatus('Transcribing…');
     var blob = new Blob(media.chunks, { type: media.chunks[0].type || 'audio/webm' });
-    var fd = new FormData(); fd.append('audio', blob, 'clip.webm'); fd.append('language', STT_LANG);
+    var fd = new FormData(); fd.append('audio', blob, 'clip.webm'); fd.append('language', receiptVoice ? LANG.slice(0,2) : 'en');
     try {
       var res = await fetch('/stt/transcribe', { method: 'POST', body: fd });
       var data = await res.json().catch(function () { return {}; });
@@ -217,7 +218,7 @@
     el('nosr').hidden = !(!useWhisper && !SR);
     el('voice-mode').textContent = useWhisper ? 'Whisper (local)' : (SR ? 'built-in voice' : 'unavailable');
   }
-  function onMicClick() { if (useWhisper) toggleRecord(); else startWebSpeech(); }
+  function onMicClick() { receiptVoice = !!el('rd-text') && !el('receipt-desk').hidden; if (useWhisper) toggleRecord(); else startWebSpeech(); }
   // If Whisper fails mid-use, switch to the browser engine from here on.
   function fallbackToWeb(msg) {
     if (SR) { useWhisper = false; el('voice-mode').textContent = 'built-in voice'; toast(msg, 'warn'); }
@@ -242,6 +243,11 @@
 
   /* --------------------------- voice → action ---------------------------- */
   async function interpret(text) {
+    if (receiptVoice) return desk.receive(text);
+    if ((text.replace(/(\d),(?=\d{3})/g, '$1').match(/\d+(?:\.\d+)?/g) || []).length > 1) {
+      setStatus('Several amounts heard. For a mixed payment, choose Receipts and select its reference.');
+      return;
+    }
     if (!text) return;
     setStatus('Thinking…');
     var r;
@@ -434,7 +440,7 @@
   /* -------------------- form modals (no browser prompts) ----------------- */
   function closeForm() { el('form-modal').hidden = true; }
 
-  function openManualEntry() {
+  function openManualEntry(prefill) {
     el('fm-title').innerHTML = '<div class="who">New transaction</div><div class="sub">Record a credit or payment</div>';
     el('fm-body').innerHTML =
       '<div class="field"><label for="fm-name">Customer</label><input id="fm-name" type="text" autocomplete="off" list="fm-cust-list" placeholder="Name" /></div>' +
@@ -443,6 +449,10 @@
       '<div class="field"><label>Type</label><div class="seg fm-seg" id="fm-type"><button type="button" data-t="credit" class="active">Credit</button><button type="button" data-t="payment">Payment</button></div></div>' +
       '<div class="field"><label for="fm-note">Note</label><input id="fm-note" type="text" autocomplete="off" placeholder="optional" /></div>' +
       '<div class="btn-row"><button class="btn primary" id="fm-save">Save</button><button class="btn ghost" id="fm-cancel">Cancel</button></div>';
+    if (prefill && prefill.onSave) {
+      el('fm-amount').value = prefill.amount;
+      el('fm-note').value = 'Confirmed during day close';
+    }
     var type = 'credit';
     Array.prototype.forEach.call(el('fm-type').children, function (b) {
       b.onclick = function () { type = b.dataset.t; Array.prototype.forEach.call(el('fm-type').children, function (x) { x.classList.toggle('active', x === b); }); };
@@ -460,6 +470,7 @@
       try {
         var r = await api('/api/transactions', { method: 'POST', body: JSON.stringify({ customerName: name, type: type, amount: amt, note: note }) });
         toast('Saved — ' + r.customer.name + ' · ' + money(r.transaction.amount)); closeForm(); refreshAll();
+        if (prefill && prefill.onSave) prefill.onSave();
       } catch (e) { toast(e.message, 'err'); el('fm-save').disabled = false; }
     };
     el('form-modal').hidden = false;
@@ -488,6 +499,8 @@
 
   /* -------------------------------- tabs --------------------------------- */
   function showTab(name) {
+    if (name === 'receipts') desk.load(); else desk.clear();
+    window.scrollTo(0, 0);
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) { t.hidden = t.dataset.tab !== name; });
     Array.prototype.forEach.call(document.querySelectorAll('.navbtn'), function (b) { b.classList.toggle('active', b.dataset.go === name); });
     if (name !== 'home') { el('confirm').hidden = true; el('answer').hidden = true; }
@@ -535,13 +548,14 @@
     } finally { authBusy = false; el('verify-otp').disabled = false; }
   }
   function doLogout() {
+    desk.clear();
     token = null; localStorage.removeItem('bl.token');
     resetToPhone('');
     showLogin();
   }
   function enterApp(shopName) {
     el('shop-name').textContent = shopName || localStorage.getItem('bl.shop') || 'My Shop';
-    showApp(); showTab('home'); setStatus(P().greet); checkApi(); refreshAll();
+    showApp(); showTab(el('shop-name').textContent === 'Demo Kirana Store' ? 'receipts' : 'home'); setStatus(P().greet); checkApi(); refreshAll();
     setTimeout(function () { try { speak(P().greet); } catch (e) {} }, 500);
   }
 
@@ -552,10 +566,12 @@
 
   /* ------------------------------- startup ------------------------------- */
   function init() {
+    desk = createReceiptDesk({api, money, el, esc, speak, refreshAll, toast, language:()=>LANG, voice:onMicClick, mic:ICON.mic, openManualEntry});
+    el('rd-open').onclick = () => showTab('receipts');
     detectVoiceEngine();
     applyTheme(localStorage.getItem('bl.theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
 
-    el('nav').innerHTML = [['home', ICON.mic, 'Speak'], ['customers', ICON.users, 'Customers'], ['history', ICON.book, 'History'], ['summary', ICON.chart, 'Summary']]
+    el('nav').innerHTML = [['home', ICON.mic, 'Speak'], ['receipts', svg('<path d="M5 3h14v18l-4-2-3 2-3-2-4 2zM8 8h8M8 12h5"/>'), 'Receipts'], ['customers', ICON.users, 'Customers'], ['history', ICON.book, 'History'], ['summary', ICON.chart, 'Summary']]
       .map(function (n) { return '<button class="navbtn' + (n[0] === 'home' ? ' active' : '') + '" data-go="' + n[0] + '"><span class="ic">' + n[1] + '</span>' + n[2] + '</button>'; }).join('');
     el('mic').innerHTML = ICON.mic;
     el('c-save').innerHTML = ICON.check + '<span>Save</span>';
@@ -591,7 +607,7 @@
     };
     el('c-cancel').onclick = function () { pending = null; el('confirm').hidden = true; setStatus('Cancelled. Nothing was saved.'); };
     Array.prototype.forEach.call(el('lang').children, function (b) {
-      b.onclick = function () { LANG = b.dataset.lang; localStorage.setItem('bl.lang', LANG); Array.prototype.forEach.call(el('lang').children, function (x) { x.classList.toggle('active', x === b); }); speak(P().greet); };
+      b.onclick = function () { LANG = b.dataset.lang; localStorage.setItem('bl.lang', LANG); Array.prototype.forEach.call(el('lang').children, function (x) { x.classList.toggle('active', x === b); }); if (el("rd-text")) desk.languageChanged(); else speak(P().greet); };
       b.classList.toggle('active', b.dataset.lang === LANG);
     });
     el('nav').onclick = function (e) { var b = e.target.closest('.navbtn'); if (b) showTab(b.dataset.go); };
