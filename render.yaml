@@ -1,9 +1,9 @@
 services:
   - type: web
     name: paytm-khata
-    runtime: node
+    runtime: python
     plan: free
     region: singapore
-    buildCommand: npm ci --prefix api --include=dev
-    startCommand: node api/public.js
-    healthCheckPath: /api/ready
+    buildCommand: pip install -r Paytm-Khata-Voice/requirements.txt
+    startCommand: cd Paytm-Khata-Voice && uvicorn app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
