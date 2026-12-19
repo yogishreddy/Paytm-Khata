@@ -80,6 +80,76 @@ async def main():
         d=l.propose_entry(1,'credit',10)
         r=l.confirm_entry(d['pending_id'],d)
     check('per-customer limit',status(r['entry_id'])=='UNCONFIRMED' and 'sent' not in r)
+    # Voice-driven customer creation eval cases
+    d_cust=await ask('Add new customer Vikram Singh, phone 9876543211',lambda r:r.get('kind')=='customer' and r.get('phone')=='9876543211')
+    r_cust=await ask('yes',lambda r:r.get('created') and r.get('customer_id'))
+    vcid=r_cust['customer_id']
+    exp=l.export_customer(vcid)
+    check('new customer audit & export',any(a['event']=='CUSTOMER_CREATED' for a in exp['audit']))
+    await ask('Add new customer Ramesh',lambda r:r.get('duplicate_customer')=='Ramesh' and len(r.get('choices',[]))==2)
+    await ask('add new',lambda r:r.get('kind')=='customer' and r.get('name')=='Ramesh')
+    await ask('yes',lambda r:r.get('created') and r.get('name')=='Ramesh')
+    await ask('Karthik took 200 on credit',lambda r:r.get('ask_add_customer')=='Karthik')
+    await ask('yes',lambda r:r.get('kind')=='customer' and r.get('name')=='Karthik')
+    await ask('yes',lambda r:r.get('amount')=='₹200' and r.get('type')=='credit')
+    r_nophone=await ask('yes',lambda r:r.get('no_phone') and 'sent' not in r and status(r['entry_id'])=='UNCONFIRMED')
+    check('missing phone entry saved unconfirmed',l.get_balance(r_nophone['customer_id'])['unconfirmed']=='₹200')
+    d_vc=l.propose_entry(vcid,'credit',150)
+    l.confirm_entry(d_vc['pending_id'],d_vc,'9876543211',True)
+    l.respond(token(),'STOP')
+    check('new customer STOP opt out',invalid(token()) and l.customer(vcid)['consent']==-1)
+    # Sarvam mocked STT path: 10 Telugu & Hindi spoken-style transcripts + failover test
+    import sarvam_voice
+    from types import SimpleNamespace
+    class _MockSarvam:
+        def __init__(self,txt,lang): self.txt=txt; self.lang=lang; self.speech_to_text=self
+        async def transcribe(self,**kw): return SimpleNamespace(transcript=self.txt,language_code=self.lang)
+    sarvam_cases=[
+        ('रमेश कुमार का कितना बाकी है','hi-IN',lambda r:r.get('customer_id')==1),
+        ('రమేష్ రావు ఎంత బాకీ ఉన్నాడు','te-IN',lambda r:r.get('customer_id')==2),
+        ('प्रिया को दो सौ पचास उधार','hi-IN',lambda r:r.get('customer_id')==3 and r.get('amount')=='₹250'),
+        ('రవి మూడు వందల యాభై అప్పు తీసుకున్నాడు','te-IN',lambda r:r.get('customer_id')==6 and r.get('amount')=='₹350'),
+        ('अनिता ने एक सौ पचास दिया','hi-IN',lambda r:r.get('customer_id')==5 and r.get('amount')=='₹150' and r.get('type')=='payment'),
+        ('లక్ష్మి రెండు వందలు చెల్లించి','te-IN',lambda r:r.get('customer_id')==7 and r.get('amount')=='₹200' and r.get('type')=='payment'),
+        ('रमेश का बैलेंस बताओ','hi-IN',lambda r:len(r.get('choices',[]))==2),
+        ('Add new customer Mohit, phone 9876543215','en-IN',lambda r:r.get('kind')=='customer' and r.get('name')=='Mohit'),
+        ('सुरेश को पांच सौ उधार','hi-IN',lambda r:r.get('customer_id')==4 and r.get('amount')=='₹500'),
+        ('Chetan took 300 on credit','en-IN',lambda r:r.get('ask_add_customer')=='Chetan'),
+    ]
+    sarvam_db=connect(':memory:'); seed(sarvam_db); sarvam_session=Session(Ledger(sarvam_db))
+    for txt,lang,pred in sarvam_cases:
+        tr,det,_=await sarvam_voice.sarvam_stt(b'RIFF\x00'*10,'q.wav',lang,client=_MockSarvam(txt,lang))
+        sarvam_session.pending=None; sarvam_session.choices=[]; sarvam_session.pending_entry_request=None; sarvam_session.pending_new_customer=None
+        r=await sarvam_session.ask(norm(tr),lang=det,online=False)
+        values=[{k:v for k,v in t['result'].items() if k!='say'} for t in sarvam_session.trace]
+        ok=numbers(r.get('say',''))<=numbers(json.dumps(values,ensure_ascii=False))
+        check('sarvam: '+txt,pred(r) and ok)
+    # Language-consistency checks (Telugu -> Telugu script, Hindi -> Devanagari, English -> English)
+    r_te=await session.ask('ప్రియా బాకీ ఎంత?',lang='en',online=False)
+    check('lang-consistency: te->te',bool(re.search(r'[\u0C00-\u0C7F]',r_te.get('say',''))))
+    r_hi=await session.ask('सुरेश का कितना बकाया है?',lang='en',online=False)
+    check('lang-consistency: hi->hi',bool(re.search(r'[\u0900-\u097F]',r_hi.get('say',''))))
+    r_en=await session.ask('How much does Priya owe?',lang='te',online=False)
+    check('lang-consistency: en->en',not re.search(r'[\u0C00-\u0C7F\u0900-\u097F]',r_en.get('say','')))
+    # Ambiguous / name-only falls back to shop's selected language
+    r_amb=await session.ask('Ramesh Rao',lang='te',online=False)
+    check('lang-consistency: ambiguous->selected(te)',bool(re.search(r'[\u0C00-\u0C7F]',r_amb.get('say',''))))
+    # Compound spoken amounts (Hindi & Telugu)
+    r_cmp_hi=await session.ask('Priya took teen hazaar paanch sau on credit',lang='hi',online=False)
+    check('compound amount: teen hazaar paanch sau',r_cmp_hi.get('amount')=='₹3,500')
+    session.pending=None
+    r_cmp_te=await session.ask('రవి రెండు వేల ఐదు వందలు అప్పు తీసుకున్నాడు',lang='te',online=False)
+    check('compound amount: rendu vela aidu vandalu',r_cmp_te.get('amount')=='₹2,500')
+    session.pending=None
+    # Gemini API 429 failover -> local fallback
+    with patch('agent.KEY','fake-key'),patch('httpx.AsyncClient.post',side_effect=httpx.ConnectError('rate limit')):
+        r_gem_fail=await session.ask('How much does Priya owe?',lang='en',online=True)
+        check('gemini failover -> local',r_gem_fail.get('customer_id')==3 and session.provider=='local')
+    from fastapi.testclient import TestClient
+    import app as srv
+    with patch.object(sarvam_voice,'sarvam_stt',side_effect=RuntimeError('quota exceeded')):
+        res=TestClient(srv.app).post('/voice/sarvam/eval-failover',files={'audio':('a.wav',b'RIFF\x00'*10,'audio/wav')})
+        check('sarvam failover 503',res.status_code==503 and res.json().get('failover') is True)
     print(f'{passed} passed, {failed} failed')
     return int(failed>0)
 sys.exit(asyncio.run(main()))

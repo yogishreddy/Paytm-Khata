@@ -4,3 +4,7 @@
 
 __pycache__/
 *.wav
+
+.env
+.neon
+node_modules/

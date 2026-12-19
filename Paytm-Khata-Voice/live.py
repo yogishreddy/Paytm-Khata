@@ -2,10 +2,10 @@ import asyncio,base64,websockets
 from agent import *
 
 URL='wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent'
-def setup(handle=None):
+def setup(handle=None,lang='en'):
     return dict(setup=dict(model='models/'+os.getenv('LIVE_MODEL','gemini-live-1'),
         generationConfig=dict(responseModalities=['AUDIO']),
-        systemInstruction=dict(parts=[dict(text=SYSTEM+' Today: '+date())]),
+        systemInstruction=dict(parts=[dict(text=SYSTEM+f' Selected shop language: {norm_lang(lang)}. Today: '+date())]),
         tools=[dict(functionDeclarations=TOOLS)],inputAudioTranscription={},outputAudioTranscription={},
         realtimeInputConfig=dict(automaticActivityDetection=dict(disabled=True)),
         sessionResumption=dict(handle=handle) if handle else {}))
@@ -19,9 +19,10 @@ async def send_ws_json(ws,payload):
 async def send_ws_bytes(ws,payload):
     await asyncio.wait_for(ws.send_bytes(payload),timeout=5)
 
-async def proxy(ws,s):
+async def proxy(ws,s,lang='en'):
     await ws.accept()
     if not KEY: return await ws.close()
+    s.lang=norm_lang(lang)
     handle=None
     resumes=0
     async def upstream(g):
@@ -37,7 +38,7 @@ async def proxy(ws,s):
     try:
         while True:
             async with remote() as g:
-                await asyncio.wait_for(g.send(json.dumps(setup(handle))),timeout=5)
+                await asyncio.wait_for(g.send(json.dumps(setup(handle,s.lang))),timeout=5)
                 async def downstream():
                     nonlocal handle
                     try:

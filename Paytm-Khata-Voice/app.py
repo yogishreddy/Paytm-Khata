@@ -1,17 +1,89 @@
-from fastapi import FastAPI, WebSocket, Request
-from fastapi.responses import FileResponse,JSONResponse
+from fastapi import FastAPI, WebSocket, Request, UploadFile, File, Form
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.middleware.cors import CORSMiddleware
+from urllib.parse import quote
+from collections import defaultdict
+import hmac, hashlib, io, qrcode, qrcode.image.svg
 from seed import seed
 from live import *
+import sarvam_voice
+from i18n import norm_lang, t as i18n_t, notice_msg, qr_paid_msg, whatsapp_msg
 
 app=FastAPI(title='Paytm Khata Voice')
-db=connect(os.getenv('DB','khata.db'))
+_PUB=os.getenv('PUBLIC_BASE_URL','').strip().rstrip('/')
+if _PUB:
+    app.add_middleware(CORSMiddleware,allow_origins=[_PUB],allow_credentials=True,allow_methods=['GET','POST'],allow_headers=['*'])
+
+_RATE:dict[str,list[float]]=defaultdict(list)
+def _rate_ok(key:str,limit:int=60,window:int=60)->bool:
+    now=time.monotonic()
+    arr=[t for t in _RATE[key] if now-t<window]
+    _RATE[key]=arr
+    if len(arr)>=limit: return False
+    arr.append(now)
+    return True
+
+def _passcode()->str:
+    return os.getenv('DEMO_PASSCODE','').strip()
+
+def _auth_sig(code:str)->str:
+    secret=os.getenv('DATABASE_URL','') or code or 'khata-local'
+    return hmac.new(secret.encode(),code.encode(),hashlib.sha256).hexdigest()
+
+def is_owner_authed(req:Request|None=None,ws:WebSocket|None=None)->bool:
+    code=_passcode()
+    if not code: return True
+    src=req or ws
+    if not src: return False
+    hdr=src.headers.get('x-demo-passcode','')
+    if hdr and hmac.compare_digest(hdr,code): return True
+    tok=src.cookies.get('khata_auth','')
+    return bool(tok and hmac.compare_digest(tok,_auth_sig(code)))
+
+@app.middleware('http')
+async def security_headers(req:Request,call_next):
+    resp=await call_next(req)
+    resp.headers['X-Content-Type-Options']='nosniff'
+    resp.headers['X-Frame-Options']='DENY'
+    resp.headers['Referrer-Policy']='same-origin'
+    resp.headers['Permissions-Policy']='microphone=(self)'
+    return resp
+db=connect()
 seed(db)
 sessions={}
+_event_queues:dict[str,asyncio.Queue]={}
 _last_expire=0.0
+_SESSION_FIELDS=('pending','cid','choices','before','lang','pending_entry_request','pending_new_customer','duplicate_candidate','pending_customer_args','stt_seconds','tts_chars','spend_inr')
+def save_session(sid,s):
+    data={k:getattr(s,k) for k in _SESSION_FIELDS}
+    raw=json.dumps(data,ensure_ascii=False)
+    now=time.time()
+    if db.execute('SELECT 1 FROM sessions WHERE sid=?',(sid,)).fetchone():
+        db.execute('UPDATE sessions SET state_json=?, updated_at=? WHERE sid=?',(raw,now,sid))
+    else:
+        db.execute('INSERT INTO sessions(sid,state_json,updated_at) VALUES(?,?,?)',(sid,raw,now))
+def load_session(sid):
+    s=Session(Ledger(db))
+    row=db.execute('SELECT state_json FROM sessions WHERE sid=?',(sid,)).fetchone()
+    if row:
+        try:
+            data=json.loads(row['state_json'])
+            for k in _SESSION_FIELDS:
+                if k in data: setattr(s,k,data[k])
+        except Exception: pass
+    return s
+def public_base(req:Request|None=None)->str:
+    env=os.getenv('PUBLIC_BASE_URL','').strip().rstrip('/')
+    if env: return env
+    return str(req.base_url).rstrip('/') if req else ''
+def notify_owners():
+    for q in list(_event_queues.values()):
+        try: q.put_nowait('update')
+        except asyncio.QueueFull: pass
 def owner(sid,run_expire=True):
     global _last_expire
-    if sid not in sessions: sessions[sid]=Session(Ledger(db))
+    if sid not in sessions: sessions[sid]=load_session(sid)
     s=sessions[sid]
     s.l.cash=db.execute('select cash from shop').fetchone()[0]
     now=time.monotonic()
@@ -26,11 +98,50 @@ async def error(req:Request,e):
 
 @app.get('/health')
 async def health():
-    row=db.execute('select name from shop').fetchone()
-    return dict(ok=True,shop=row[0] if row else None,live=bool(KEY))
+    return dict(ok=True,live=bool(KEY),sarvam=bool(os.getenv('SARVAM_API_KEY','').strip()),voice_mode=os.getenv('VOICE_MODE',sarvam_voice.VOICE_MODE).lower())
+
+@app.get('/ready')
+async def ready():
+    try:
+        row=db.execute('select name from shop').fetchone()
+        return dict(ok=True,db=True,shop=row[0] if row else None)
+    except Exception as exc:
+        return JSONResponse({'ok':False,'db':False,'error':type(exc).__name__},status_code=503)
+
+@app.get('/auth/status')
+async def auth_status(req:Request):
+    return dict(required=bool(_passcode()),authenticated=is_owner_authed(req=req))
+
+@app.post('/auth/login')
+async def auth_login(req:Request,data:dict):
+    ip=req.client.host if req.client else 'unknown'
+    if not _rate_ok(f'login:{ip}',limit=10,window=300):
+        return JSONResponse({'error':'Too many attempts. Try again later.'},status_code=429)
+    code=_passcode()
+    if not code:
+        return dict(ok=True,required=False)
+    given=str(data.get('passcode','')).strip()
+    if not hmac.compare_digest(given,code):
+        return JSONResponse({'error':'Invalid passcode.'},status_code=401)
+    resp=JSONResponse({'ok':True})
+    resp.set_cookie('khata_auth',_auth_sig(code),httponly=True,samesite='lax',secure=public_base(req).startswith('https://'),max_age=86400*7)
+    return resp
+
+@app.post('/admin/seed')
+async def admin_seed(req:Request):
+    if not is_owner_authed(req=req):
+        return JSONResponse({'error':'Unauthorized'},status_code=401)
+    seed(db,reset=True)
+    sessions.clear()
+    return dict(ok=True,seeded=True)
+
+@app.get('/sw.js')
+async def sw():
+    return FileResponse('web/sw.js',media_type='application/javascript',headers={'Service-Worker-Allowed':'/'})
 
 @app.get('/export/{sid}/{cid}')
-async def export_customer(sid:str,cid:int):
+async def export_customer(sid:str,cid:int,req:Request):
+    if not is_owner_authed(req=req): return JSONResponse({'error':'Unauthorized'},status_code=401)
     s=owner(sid)
     with db:
         data=s.l.export_customer(cid)
@@ -69,68 +180,161 @@ async def respond(token:str,data:dict):
     l=Ledger(db)
     with db:l.expire()
     with db:l.respond(token,data.get('action'),data.get('note',''),data.get('amount'))
+    notify_owners()
     return dict(ok=True)
 
+@app.get('/qr/{token}')
+async def qr_svg(token:str,req:Request):
+    url=f"{public_base(req)}/c/{token}"
+    img=qrcode.make(url,image_factory=qrcode.image.svg.SvgPathImage,box_size=8,border=2)
+    buf=io.BytesIO()
+    img.save(buf)
+    return Response(content=buf.getvalue(),media_type='image/svg+xml',headers={'Cache-Control':'public, max-age=300'})
+
+@app.get('/events/{sid}')
+async def events(sid:str,req:Request):
+    if not is_owner_authed(req=req): return JSONResponse({'error':'Unauthorized'},status_code=401)
+    q:asyncio.Queue=asyncio.Queue(maxsize=16)
+    _event_queues[sid]=q
+    async def gen():
+        try:
+            yield 'data: connected\n\n'
+            while True:
+                try:
+                    msg=await asyncio.wait_for(q.get(),timeout=20)
+                    yield f'data: {msg}\n\n'
+                except asyncio.TimeoutError:
+                    yield ': ping\n\n'
+        finally:
+            _event_queues.pop(sid,None)
+    return StreamingResponse(gen(),media_type='text/event-stream',headers={'Cache-Control':'no-cache','X-Accel-Buffering':'no'})
+
 @app.websocket('/live/{sid}')
-async def live(ws:WebSocket,sid:str):
-    await proxy(ws,owner(sid))
+async def live(ws:WebSocket,sid:str,lang:str='en'):
+    if not is_owner_authed(ws=ws):
+        await ws.close(code=4401)
+        return
+    await proxy(ws,owner(sid),lang)
+
+@app.post('/voice/sarvam')
+@app.post('/voice/sarvam/{sid}')
+async def voice_sarvam(req:Request,sid:str='default',audio:UploadFile=File(...),lang:str=Form('unknown')):
+    if not is_owner_authed(req=req): return JSONResponse({'error':'Unauthorized'},status_code=401)
+    ip=req.client.host if req.client else 'unknown'
+    if not _rate_ok(f'sarvam:{ip}',limit=30,window=60):
+        return JSONResponse({'failover':True,'error':'Rate limit reached'},status_code=429)
+    s=owner(sid)
+    audio_bytes=await audio.read()
+    try:
+        transcript,detected,stt_sec=await sarvam_voice.sarvam_stt(audio_bytes,audio.filename or 'audio.wav',lang)
+    except Exception as exc:
+        return JSONResponse({'failover':True,'error':f'Sarvam STT unavailable: {type(exc).__name__}'},status_code=503)
+    if not transcript:
+        return JSONResponse({'transcript':'','result':{'say':i18n_t('didnt_catch',lang)},'usage':dict(stt_seconds=round(stt_sec,2),tts_chars=0,spend_inr=sarvam_voice.calc_spend_inr(stt_sec,0),total_spend_inr=s.spend_inr)})
+    normalized=norm(transcript)
+    try:
+        r=await s.ask(normalized,detected or lang)
+        if db.in_transaction: db.commit()
+    except Exception:
+        if db.in_transaction: db.rollback()
+        raise
+    reply=r.get('say','')
+    tts_lang=sarvam_voice.detect_tts_lang(reply,detected or lang)
+    audio_b64=None; tts_chars=0; cached=False
+    try:
+        audio_b64,tts_chars,cached=await sarvam_voice.sarvam_tts(reply,tts_lang)
+    except Exception as exc:
+        return JSONResponse({'failover':True,'transcript':transcript,'result':r,'error':f'Sarvam TTS unavailable: {type(exc).__name__}'},status_code=503)
+    spend=sarvam_voice.calc_spend_inr(stt_sec,tts_chars)
+    s.stt_seconds=round(s.stt_seconds+stt_sec,2)
+    s.tts_chars+=tts_chars
+    s.spend_inr=round(s.spend_inr+spend,4)
+    with db: save_session(sid,s)
+    return dict(transcript=transcript,normalized=normalized,result=r,audio=audio_b64,audio_mime='audio/mpeg',lang=tts_lang,
+        usage=dict(stt_seconds=round(stt_sec,2),tts_chars=tts_chars,cached=cached,spend_inr=spend,total_spend_inr=s.spend_inr,total_stt_seconds=s.stt_seconds,total_tts_chars=s.tts_chars))
 
 @app.post('/owner/{sid}')
-async def action(sid:str,data:dict):
-    s=owner(sid); l=s.l; k=data['action']; cid=data.get('cid')
+async def action(sid:str,req:Request,data:dict):
+    if not is_owner_authed(req=req): return JSONResponse({'error':'Unauthorized'},status_code=401)
+    ip=req.client.host if req.client else 'unknown'
+    if not _rate_ok(f'owner:{ip}',limit=120,window=60):
+        return JSONResponse({'error':'Too many requests. Please slow down.'},status_code=429)
+    s=owner(sid); l=s.l; k=data['action']; cid=data.get('cid'); req_lang=norm_lang(data.get('lang',s.lang))
+    s.lang=req_lang
     if k=='ask':
         try:
-            r=await s.ask(data['q'][:500],data.get('lang','en'))
+            r=await s.ask(data['q'][:500],req_lang)
+            save_session(sid,s)
             if db.in_transaction: db.commit()
             return r
         except Exception:
             if db.in_transaction: db.rollback()
             raise
     with db:
-        if k=='save':
-            r=l.confirm_entry(data['pending_id'],s.pending,data.get('phone',''),data.get('agree',False))
-            s.pending=None
-            return r
-        if k=='cancel':
-            s.pending=None;s.choices=[]
-            return dict(say='Cancelled.')
-        if k=='cash':
-            db.execute('UPDATE shop SET cash=?',(int(data['enabled']),))
-            l.event('owner','CASH_SETTING',detail=str(data['enabled']))
-            return dict(ok=True)
-        if k=='qr':
-            c=l.customer(cid); n=cents(data['amount'])
-            eid=l.insert(cid,'payment',n,time.time(),'VERIFIED_BY_PAYMENT',actor='system')
-            return dict(say=f"{c['name']} paid {money(n)} by QR. Payment verified.",customer_id=cid,entry_id=eid)
-        if k=='balance': return l.get_balance(cid)
-        if k=='risk': return l.risk_rank()
-        if k=='resend':return l.send_confirmation(data['eid'])
-        if k in ('correct','void'):
-            s.pending=l.void_entry(data['eid']) if k=='void' else l.resolve_dispute(data['eid'],'correct_amount',data['amount'])
-            return s.pending
-        raise ValueError('Unknown action.')
+        try:
+            if k=='save':
+                if s.pending and s.pending.get('kind')=='customer':
+                    r=l.confirm_customer(data['pending_id'],s.pending,data.get('phone',''),data.get('agree',False),language=req_lang)
+                    s.pending=None; s.cid=r['customer_id']; s.choices=[]; s.duplicate_candidate=None
+                    if s.pending_entry_request:
+                        req=s.pending_entry_request; s.pending_entry_request=None
+                        s.pending=l.propose_entry(s.cid,req['type'],req['amount'])
+                        return localized(s.pending,req_lang)
+                    return localized(r,req_lang)
+                r=l.confirm_entry(data['pending_id'],s.pending,data.get('phone',''),data.get('agree',False))
+                s.pending=None
+                return localized(r,req_lang)
+            if k=='cancel':
+                s.pending=None;s.choices=[];s.pending_entry_request=None;s.pending_new_customer=None;s.duplicate_candidate=None
+                return dict(say=i18n_t('cancelled',req_lang))
+            if k=='cash':
+                db.execute('UPDATE shop SET cash=?',(int(data['enabled']),))
+                l.event('owner','CASH_SETTING',detail=str(data['enabled']))
+                return dict(ok=True)
+            if k=='qr':
+                c=l.customer(cid); n=cents(data['amount'])
+                eid=l.insert(cid,'payment',n,time.time(),'VERIFIED_BY_PAYMENT',actor='system')
+                return dict(say=qr_paid_msg(c['name'],money(n),req_lang),customer_id=cid,entry_id=eid)
+            if k=='balance': return localized(l.get_balance(cid),req_lang)
+            if k=='risk': return localized(l.risk_rank(),req_lang)
+            if k=='resend': return localized(l.send_confirmation(data['eid']),req_lang)
+            if k in ('correct','void'):
+                s.pending=l.void_entry(data['eid']) if k=='void' else l.resolve_dispute(data['eid'],'correct_amount',data['amount'])
+                return localized(s.pending,req_lang)
+            raise ValueError('Unknown action.')
+        finally:
+            save_session(sid,s)
 
 @app.get('/state/{sid}')
-async def state(sid:str,cid:int=0,after:int=-1):
-    s=owner(sid); l=s.l
-    customers=[dict(c) for c in db.execute('select id,name,consent,lang from customers order by id')]
+async def state(sid:str,req:Request,cid:int=0,after:int=-1,lang:str='en'):
+    if not is_owner_authed(req=req): return JSONResponse({'error':'Unauthorized'},status_code=401)
+    s=owner(sid); l=s.l; req_lang=norm_lang(lang); base=public_base(req)
+    customers=[dict(c) for c in db.execute('select id,name,consent,lang,phone from customers order by id')]
     if not customers:raise ValueError('No customers in this shop.')
     cid=cid or customers[0]['id']
     rows=[dict(x,amount=money(x['amount']),date=date(x['created_at'])) for x in db.execute('select * from book where customer_id=? order by id desc',(cid,))]
-    messages=[dict(x) for x in db.execute("""select m.*,c.name from messages m join book b on b.id=m.entry_id join customers c on c.id=m.customer_id
-      where b.status=? and m.rowid=(select max(rowid) from messages where entry_id=b.id) order by sent desc""",(PENDING,))]
+    raw_msgs=[dict(x,amount=money(x['amount']),date=date(x['created_at']),type=x['type'],lang=x['lang'],phone=x['phone']) for x in db.execute("""select m.*,c.name,c.lang,c.phone,b.amount,b.created_at,b.type from messages m join book b on b.id=m.entry_id join customers c on c.id=m.customer_id
+      where b.status=? and m.sent=(select max(m2.sent) from messages m2 where m2.entry_id=b.id) order by sent desc""",(PENDING,))]
+    messages=[]
+    for m in raw_msgs:
+        link_url=f"{base}/c/{m['token']}"
+        wa_text=whatsapp_msg(l.shop,m['type'],m['amount'],m['date'],link_url,m.get('lang') or 'en')
+        digits=re.sub(r'\D','',m.get('phone') or '')
+        if len(digits)==10: digits='91'+digits
+        wa_url=f"https://wa.me/{digits}?text={quote(wa_text)}" if digits else f"https://wa.me/?text={quote(wa_text)}"
+        messages.append(dict(m,url=link_url,wa_url=wa_url))
     audit=[dict(x) for x in db.execute("""select a.*,c.name,t.amount from audit a left join customers c on c.id=a.customer_id
       left join transactions t on t.id=a.entry_id order by a.id desc""")]
     notices=[]
     for x in audit:
         if after<0 or x['id']<=after:break
         ev=x['event']; name=x['name']
-        if ev=='STOP': notices.append(f'{name} stopped updates.')
+        if ev=='STOP': notices.append(notice_msg('STOP',name,lang=req_lang))
         if ev in ('CONFIRMED','DISPUTED','UNCONFIRMED'):
             value=money(x['amount'])
             other=json.loads(x['detail']).get('their_amount') if ev=='DISPUTED' else None
-            text=f'{name} {ev.lower()} {value}.' if ev!='UNCONFIRMED' else f'{name}, {value} remains unconfirmed.'
-            if other:text+=f' They say {other}.'
-            notices.append(text)
+            notices.append(notice_msg(ev,name,value,other,lang=req_lang))
     return dict(shop=l.shop,cash=l.cash,customers=customers,rows=rows,messages=messages,audit=audit[:60],notices=notices,
-        balance=l.get_balance(cid),pending=s.pending,live=bool(KEY))
+        balance=localized(l.get_balance(cid),req_lang),pending=localized(dict(s.pending),req_lang) if s.pending else None,live=bool(KEY),sarvam=bool(os.getenv('SARVAM_API_KEY','').strip()),
+        voice_mode=os.getenv('VOICE_MODE',sarvam_voice.VOICE_MODE).lower(),
+        spend=dict(stt_seconds=s.stt_seconds,tts_chars=s.tts_chars,spend_inr=s.spend_inr))

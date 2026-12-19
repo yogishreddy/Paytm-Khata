@@ -1,6 +1,8 @@
 let socket,ctx,stream,processor,rec,holding=false,playing=[],next=0,heard='',spoken='',timer,ignore=false
+let activeTier='fallback',sarvamChunks=[],sarvamAudio=null
 function silence(){
  window.speechSynthesis?.cancel()
+ if(sarvamAudio){sarvamAudio.pause();sarvamAudio.src='';sarvamAudio=null}
  for(const p of playing)p.stop()
  playing=[];next=0
 }
@@ -11,18 +13,36 @@ function say(t){
  u.lang=/[ఀ-౿]/.test(t)?'te-IN':/[ऀ-ॿ]/.test(t)?'hi-IN':'en-IN'
  speechSynthesis.speak(u)
 }
-function mode(on){
- $('mode').textContent='Voice mode: '+(on?'Live':'Fallback')
- $('mode').classList.toggle('online',on)
+function mode(label){
+ if(label===true)label='Live'
+ if(label===false)label='Fallback'
+ const key=label==='Sarvam'?'tierSarvam':label==='Live'?'tierLive':'tierFallback'
+ $('mode').textContent=tr('voiceMode')+': '+tr(key)
+ $('mode').classList.toggle('online',label==='Live'||label==='Sarvam')
+}
+function sarvamMode(){
+ if(socket){socket.onclose=null;socket.close();socket=null}
+ activeTier='sarvam';mode('Sarvam')
+}
+function failoverFromSarvam(msg){
+ activeTier='fallback'
+ if(state?.live){
+  $('heard').textContent=(msg||'')+' '+tr('switchingToLive')
+  live()
+ }else{
+  mode('Fallback')
+  $('heard').textContent=(msg||'')+' '+tr('switchedToFallback')
+ }
 }
 function fallback(){
  clearTimeout(timer)
  if(socket){socket.onclose=null;socket.close();socket=null}
- mode(false)
- if(holding){release();$('heard').textContent='Voice switched to fallback. Hold to try again.'}
+ activeTier='fallback';mode('Fallback')
+ if(holding){release();$('heard').textContent=tr('voiceSwitchedFallback')}
 }
 function live(){
- const ws=new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host+'/live/'+sid)
+ activeTier='live'
+ const ws=new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host+'/live/'+sid+'?lang='+langCode())
  socket=ws;ws.binaryType='arraybuffer';ws.onclose=fallback
  timer=setTimeout(fallback,11000)
  ws.onmessage=({data})=>{
@@ -37,7 +57,7 @@ function live(){
    return
   }
   const x=JSON.parse(data)
-  if(x.ready){clearTimeout(timer);ws.ready=true;mode(true)}
+  if(x.ready){clearTimeout(timer);ws.ready=true;activeTier='live';mode('Live')}
   if(x.stop)silence()
   if(x.inputTranscription)$('heard').textContent=heard+=x.inputTranscription
   if(x.result&&x.result.say)show(x.result,false)
@@ -45,46 +65,84 @@ function live(){
   if(x.done&&spoken)clearTimeout(timer)
  }
 }
+function encodeWav(chunks,sampleRate){
+ const total=chunks.reduce((n,c)=>n+c.length,0),buf=new ArrayBuffer(44+total*2),v=new DataView(buf)
+ const str=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))}
+ str(0,'RIFF');v.setUint32(4,36+total*2,true);str(8,'WAVE');str(12,'fmt ')
+ v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true)
+ v.setUint32(24,sampleRate,true);v.setUint32(28,sampleRate*2,true)
+ v.setUint16(32,2,true);v.setUint16(34,16,true);str(36,'data');v.setUint32(40,total*2,true)
+ let off=44
+ for(const c of chunks)for(let i=0;i<c.length;i++,off+=2)v.setInt16(off,c[i],true)
+ return new Blob([buf],{type:'audio/wav'})
+}
+async function sendSarvamAudio(blob){
+ const fd=new FormData();fd.append('audio',blob,'voice.wav');fd.append('lang',$('lang').value)
+ const ac=new AbortController(),t=setTimeout(()=>ac.abort(),15000)
+ $('heard').textContent=tr('transcribing')
+ try{
+  const r=await fetch('/voice/sarvam/'+sid,{method:'POST',body:fd,signal:ac.signal})
+  const x=await r.json()
+  if(!r.ok||x.failover)throw Error(x.error||'Sarvam failed')
+  if(x.transcript)$('heard').textContent=x.transcript
+  if(x.result)await show(x.result,false)
+  if(x.usage&&$('spend'))$('spend').textContent='₹'+Number(x.usage.total_spend_inr).toFixed(2)+' · '+x.usage.total_stt_seconds+'s STT · '+x.usage.total_tts_chars+' chars'
+  if(x.audio&&!holding){
+   silence();sarvamAudio=new Audio('data:'+(x.audio_mime||'audio/mpeg')+';base64,'+x.audio)
+   sarvamAudio.play().catch(()=>{})
+  }
+ }catch(e){failoverFromSarvam(e.name==='AbortError'?'Sarvam timed out.':e.message)}
+ finally{clearTimeout(t)}
+}
 async function press(e){
  if(holding)return
  if(e.pointerId!==undefined)$('mic').setPointerCapture(e.pointerId)
- holding=true;silence();clearTimeout(timer);heard=spoken='';ignore=true
- $('mic').classList.add('active');$('hint').textContent='Release to send';$('heard').textContent='Listening…'
- if(socket?.ready){
+ holding=true;silence();clearTimeout(timer);heard=spoken='';ignore=true;sarvamChunks=[]
+ $('mic').classList.add('active');$('hint').textContent=tr('releaseToSend');$('heard').textContent=tr('listening')
+ if(activeTier==='sarvam'||socket?.ready){
   try{
    ctx??=new AudioContext({sampleRate:16000});await ctx.resume()
    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,channelCount:1}})
-   if(!holding||!socket?.ready){stream.getTracks().forEach(t=>t.stop());return}
+   if(!holding||(activeTier!=='sarvam'&&!socket?.ready)){stream.getTracks().forEach(t=>t.stop());return}
    const source=ctx.createMediaStreamSource(stream)
    processor=ctx.createScriptProcessor(2048,1,1)
    processor.onaudioprocess=e=>{
-    if(!holding||!socket?.ready)return
+    if(!holding)return
     const x=e.inputBuffer.getChannelData(0)
-    socket.send(Int16Array.from(x,a=>Math.max(-32768,Math.min(32767,a*32768))).buffer)
+    const pcm=Int16Array.from(x,a=>Math.max(-32768,Math.min(32767,a*32768)))
+    if(activeTier==='sarvam')sarvamChunks.push(pcm)
+    else if(socket?.ready)socket.send(pcm.buffer)
    }
-   socket.send('start');source.connect(processor);processor.connect(ctx.destination)
+   if(activeTier==='live')socket.send('start')
+   source.connect(processor);processor.connect(ctx.destination)
    return
-  }catch{fallback();$('heard').textContent='Check microphone permission or type below.';return}
+  }catch{
+   if(activeTier==='sarvam')failoverFromSarvam(tr('micError'))
+   else{fallback();$('heard').textContent=tr('micError')}
+   return
+  }
  }
  const R=window.SpeechRecognition||window.webkitSpeechRecognition
- if(!R){release();$('heard').textContent='Speech unavailable here. Type below.';return}
+ if(!R){release();$('heard').textContent=tr('speechUnavailable');return}
  rec=new R();rec.lang=$('lang').value;rec.interimResults=true;rec.continuous=true
  rec.onresult=e=>{$('heard').textContent=heard=Array.from(e.results,r=>r[0].transcript).join(' ')}
- rec.onerror=()=>{$('heard').textContent='Speech unavailable. Type below.'}
+ rec.onerror=()=>{$('heard').textContent=tr('speechUnavailable')}
  rec.onend=()=>{rec=null;release();if(heard)ask(heard)}
- try{rec.start()}catch{rec=null;release();$('heard').textContent='Speech unavailable. Type below.'}
+ try{rec.start()}catch{rec=null;release();$('heard').textContent=tr('speechUnavailable')}
 }
 function release(){
  if(!holding)return
- holding=false;ignore=false;$('mic').classList.remove('active');$('hint').textContent='Hold to talk'
+ holding=false;ignore=false;$('mic').classList.remove('active');$('hint').textContent=tr('holdToTalk')
  if(processor){
   processor.disconnect();processor=null;stream.getTracks().forEach(t=>t.stop())
-  if(socket?.ready){
+  if(activeTier==='sarvam'&&sarvamChunks.length){
+   sendSarvamAudio(encodeWav(sarvamChunks,ctx?.sampleRate||16000))
+  }else if(socket?.ready){
    socket.send('end')
-   timer=setTimeout(()=>{fallback();$('heard').textContent='No Live response. Try again or type below.'},17000)
+   timer=setTimeout(()=>{fallback();$('heard').textContent=tr('noLiveResponse')},17000)
   }
  }else if(rec)rec.stop()
- else $('heard').textContent='Hold while speaking, then release.'
+ else $('heard').textContent=tr('holdPrompt')
 }
 $('mic').onpointerdown=press
 $('mic').onpointerup=$('mic').onpointercancel=release

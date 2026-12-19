@@ -21,10 +21,16 @@ def cents(value):
 def money(n):
     return '₹'+format(Decimal(n)/100, ',.2f').removesuffix('.00')
 
-def connect(path):
-    db = sqlite3.connect(path, timeout=5, check_same_thread=False)
+def connect(path=None):
+    target = (path or os.getenv('DATABASE_URL', '').strip() or os.getenv('DB', 'khata.db')).strip().strip('"').strip("'")
+    if target.startswith(('postgres://', 'postgresql://')):
+        from db_compat import PgDB, init_postgres_schema
+        pg = PgDB(target)
+        init_postgres_schema(pg)
+        return pg
+    db = sqlite3.connect(target, timeout=5, check_same_thread=False)
     db.row_factory = sqlite3.Row
-    if path != ':memory:':
+    if target != ':memory:':
         db.execute('PRAGMA journal_mode=WAL')
     db.execute('PRAGMA busy_timeout=5000')
     db.executescript("""
@@ -35,6 +41,7 @@ def connect(path):
     CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,ts,actor,event,customer_id,entry_id,detail);
     CREATE INDEX IF NOT EXISTS history ON audit(entry_id,id);
     CREATE TABLE IF NOT EXISTS messages(token PRIMARY KEY,entry_id,customer_id,sent,body);
+    CREATE TABLE IF NOT EXISTS sessions(sid TEXT PRIMARY KEY, state_json TEXT, updated_at REAL);
     CREATE VIEW IF NOT EXISTS book AS SELECT t.*,a.event status,a.detail FROM transactions t
       JOIN audit a ON a.id=(SELECT max(id) FROM audit WHERE entry_id=t.id AND event NOT IN ('SENT','RATE_LIMIT','RESENT_REQUEST'));
     """)
@@ -160,6 +167,39 @@ class Ledger:
         room=int(Decimal(r['room'][1:].replace(',',''))*100)
         return dict(**r,extra=money(extra),remaining=money(max(0,room-extra)),say=f"The pattern suggests {r['room']} of room against typical monthly credit. {money(extra)} is {'above' if extra>room else 'within'} that amount, and you decide.")
 
+    def propose_customer(self,name,phone=None,language='en',force_new=False):
+        clean=' '.join(str(name or '').split())
+        if not clean: raise ValueError('Customer name is required.')
+        lang=str(language or 'en')[:2].lower()
+        if lang not in ('en','hi','te'): lang='en'
+        phone_clean=str(phone or '').strip() or None
+        if phone_clean and not re.fullmatch(r'(?:\+91)?[6-9]\d{9}',phone_clean):
+            raise ValueError('Enter a valid 10-digit mobile number.')
+        if not force_new:
+            existing=self.find_customer(clean)
+            matches=[existing] if 'id' in existing else existing.get('choices',[])
+            if matches:
+                names_str=', '.join(m['name'] for m in matches)
+                return dict(duplicate_customer=clean,choices=matches,say=f"Similar customer found ({names_str}). Use existing or add {clean} as a new customer?")
+        return dict(pending_id=secrets.token_hex(10),kind='customer',name=clean,phone=phone_clean,language=lang,need_consent=True,
+            say=f"Add new customer {clean}"+(f", phone {phone_clean}" if phone_clean else ", no phone number")+". Confirm?")
+
+    def confirm_customer(self,pending_id,draft,phone='',agree=False,language=None):
+        if not draft or draft.get('kind')!='customer' or pending_id!=draft.get('pending_id'):
+            raise ValueError('Read back a new customer proposal first.')
+        phone_clean=str(phone or '').strip() or draft.get('phone')
+        if phone_clean and not re.fullmatch(r'(?:\+91)?[6-9]\d{9}',phone_clean):
+            raise ValueError('Enter a valid 10-digit mobile number.')
+        lang=str(language or draft.get('language') or 'en')[:2].lower()
+        if lang not in ('en','hi','te'): lang='en'
+        consent=1 if (agree and phone_clean) else 0
+        consent_at=time.time() if consent==1 else None
+        cid=self.db.execute('INSERT INTO customers(name,lang,phone,consent,consent_at) VALUES(?,?,?,?,?)',(draft['name'],lang,phone_clean,consent,consent_at)).lastrowid
+        self.event('owner','CUSTOMER_CREATED',cid,detail=json.dumps(dict(name=draft['name'],lang=lang,phone=bool(phone_clean),consent=consent)))
+        if consent==1: self.event('owner','CONSENT',cid,ts=consent_at)
+        return dict(customer_id=cid,name=draft['name'],phone=phone_clean,language=lang,consent=consent,created=True,
+            say=f"Added {draft['name']}."+( "" if phone_clean else " No phone number."))
+
     def propose_entry(self,customer_id,type,amount):
         c=self.customer(customer_id)
         if type not in ('credit','payment','settle'): raise ValueError('Unknown entry type.')
@@ -208,6 +248,9 @@ class Ledger:
             if self.propose_entry(cid,kind,0)['amount']!=draft['amount']: raise ValueError('Balance changed. Review again.')
             kind='payment'
         if draft['need_consent'] and c['consent']==0:
+            if not phone and not agree and self.db.execute("SELECT 1 FROM audit WHERE customer_id=? AND event='CUSTOMER_CREATED'",(cid,)).fetchone():
+                eid=self.insert(cid,kind,n,time.time(),'UNCONFIRMED',old,version)
+                return dict(say='Saved as unconfirmed. No phone number.',entry_id=eid,customer_id=cid,no_phone=True)
             if not agree or not re.fullmatch(r'(?:\+91)?[6-9]\d{9}',phone): raise ValueError('Enter a valid mobile number and confirm permission.')
             self.db.execute('UPDATE customers SET consent=1,phone=?,consent_at=? WHERE id=?',(phone,time.time(),cid))
             self.event('owner','CONSENT',cid)
@@ -241,7 +284,7 @@ class Ledger:
     def link(self,token):
         return self.one("""SELECT b.id,b.type,b.customer_id,b.amount,b.created_at,c.lang FROM book b JOIN customers c ON c.id=b.customer_id
         JOIN messages m ON b.id=m.entry_id WHERE m.token=? AND b.status=? AND c.consent=1
-        AND m.rowid=(SELECT max(rowid) FROM messages WHERE entry_id=b.id)""",token,PENDING)
+        AND m.sent=(SELECT max(m2.sent) FROM messages m2 WHERE m2.entry_id=b.id)""",token,PENDING)
 
     def respond(self,token,action,note='',amount=None):
         x=self.link(token); cid=x['customer_id']

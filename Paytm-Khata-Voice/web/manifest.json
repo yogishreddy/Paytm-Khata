@@ -1,0 +1,16 @@
+{
+  "name": "Paytm Khata Voice",
+  "short_name": "Khata Voice",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b1220",
+  "theme_color": "#00baf2",
+  "icons": [
+    {
+      "src": "/web/box.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
