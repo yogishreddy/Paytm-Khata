@@ -2,7 +2,7 @@
   "name": "Paytm Khata — Hackathon Prototype",
   "short_name": "Paytm Khata",
   "description": "Voice-first udhaar ledger for Indian shopkeepers.",
-  "start_url": "/",
+  "start_url": "/user",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",

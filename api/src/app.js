@@ -55,6 +55,7 @@ function createApp() {
     app.use(express.static(dir));
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/api') || req.path.startsWith('/stt')) return next();
+      if (req.path === '/user/') return res.redirect(308, '/user');
       if (process.env.PUBLIC_DEMO) return res.redirect('/');
       res.sendFile(path.join(dir, 'index.html'));
     });

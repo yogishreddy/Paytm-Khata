@@ -12,6 +12,11 @@ module.exports = function publicDemo(app) {
     .replace('<div id="step-phone">', '<div id="step-phone" hidden>')
     .replace('<div class="login-sep"><span>or</span></div>', '<p>Independent prototype · Use fictional data only. Each new session starts with a fresh shop.</p>')
     .replace('btn ghost wide">Try the demo shop', 'btn primary wide">Try the demo shop');
+  app.use((req,res,next)=>{
+    if(req.path==='/user/')return res.redirect(308,'/user');
+    if(req.path==='/user')return res.set('Cache-Control','no-cache').send(html);
+    next();
+  });
   app.get(['/', '/index.html'], (_req,res)=>res.send(html));
   app.post('/api/auth/demo', rateLimit({windowMs:60000,max:40}), async (_req,res,next)=>{
     try {
