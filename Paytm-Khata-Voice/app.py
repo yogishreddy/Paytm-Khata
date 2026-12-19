@@ -264,6 +264,8 @@ async def action(sid:str,req:Request,data:dict):
     if k=='ask':
         try:
             r=await s.ask(data['q'][:500],req_lang)
+            if isinstance(r,dict) and s.trace:
+                r=dict(r,trace=[dict(tool=t['tool'],result={kk:vv for kk,vv in t['result'].items() if kk!='say'}) for t in s.trace])
             save_session(sid,s)
             if db.in_transaction: db.commit()
             return r
@@ -312,7 +314,9 @@ async def state(sid:str,req:Request,cid:int=0,after:int=-1,lang:str='en'):
     customers=[dict(c) for c in db.execute('select id,name,consent,lang,phone from customers order by id')]
     if not customers:raise ValueError('No customers in this shop.')
     cid=cid or customers[0]['id']
-    rows=[dict(x,amount=money(x['amount']),date=date(x['created_at'])) for x in db.execute('select * from book where customer_id=? order by id desc',(cid,))]
+    rows=[dict(x,amount=money(x['amount']),date=date(x['created_at']),ts=x['created_at']) for x in db.execute('select * from book where customer_id=? order by id desc',(cid,))]
+    awaiting_count=db.execute("select count(*) from book where status=?",(PENDING,)).fetchone()[0]
+    selected_risk=l.score(cid)
     raw_msgs=[dict(x,amount=money(x['amount']),date=date(x['created_at']),type=x['type'],lang=x['lang'],phone=x['phone']) for x in db.execute("""select m.*,c.name,c.lang,c.phone,b.amount,b.created_at,b.type from messages m join book b on b.id=m.entry_id join customers c on c.id=m.customer_id
       where b.status=? and m.sent=(select max(m2.sent) from messages m2 where m2.entry_id=b.id) order by sent desc""",(PENDING,))]
     messages=[]
@@ -335,6 +339,7 @@ async def state(sid:str,req:Request,cid:int=0,after:int=-1,lang:str='en'):
             other=json.loads(x['detail']).get('their_amount') if ev=='DISPUTED' else None
             notices.append(notice_msg(ev,name,value,other,lang=req_lang))
     return dict(shop=l.shop,cash=l.cash,customers=customers,rows=rows,messages=messages,audit=audit[:60],notices=notices,
+        awaiting_count=awaiting_count,selected_risk=selected_risk,
         balance=localized(l.get_balance(cid),req_lang),pending=localized(dict(s.pending),req_lang) if s.pending else None,live=bool(KEY),sarvam=bool(os.getenv('SARVAM_API_KEY','').strip()),
         voice_mode=os.getenv('VOICE_MODE',sarvam_voice.VOICE_MODE).lower(),
         spend=dict(stt_seconds=s.stt_seconds,tts_chars=s.tts_chars,spend_inr=s.spend_inr))

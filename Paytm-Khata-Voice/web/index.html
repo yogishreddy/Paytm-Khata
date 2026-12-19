@@ -1,33 +1,36 @@
-<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=theme-color content="#00baf2"><title>Paytm Khata Voice</title><link rel=manifest href=/web/manifest.json><link rel=stylesheet href=/web/style.css></head>
-<body><svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name=theme-color content="#00baf2"><title>Paytm Khata Voice</title><link rel=preconnect href="https://fonts.googleapis.com"><link rel=preconnect href="https://fonts.gstatic.com" crossorigin><link rel=stylesheet href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Sans+Telugu:wght@400;600;700&display=swap"><link rel=manifest href=/web/manifest.json><link rel=stylesheet href=/web/style.css></head>
+<body>
+<div id=splash class=splash><div class=splash-card><div class=spinner></div><p id=splashMsg>Waking up the Soundbox…</p></div></div>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
 <symbol id="book" viewBox="0 0 24 24"><path d="M4 5q0-2 2-2h14v18H6q-2 0-2-2zM4 19q0-2 2-2h14M8 8h8M8 12h5"/></symbol>
 <symbol id="history" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v6l4 2"/></symbol>
 <symbol id="qr" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h4v4M14 20v1M21 14v1"/></symbol>
 <symbol id="store" viewBox="0 0 24 24"><path d="M4 11v10h16V11M3 4h18l1 5q-2 5-5 1-2 4-5 0-3 4-5 0-3 4-5-1zM10 21v-6h4v6"/></symbol>
 </svg>
-<header><nav><strong class=brand>pay<span>tm</span></strong><b class=title>Khata Voice</b><div class=shop><svg><use href=#store /></svg><span id=shop></span></div><button id=log><svg><use href=#history /></svg><span data-i18n=auditLog>Audit log</span></button></nav></header>
+<header><nav><strong class=brand>pay<span>tm</span></strong><b class=title>Khata Voice</b><span id=demoTag class=pill-tag data-i18n=demoDataTag>Demo data</span><span id=awaitingPill class=awaiting-pill></span><div class=shop><svg><use href=#store /></svg><span id=shop></span></div><button id=log><svg><use href=#history /></svg><span data-i18n=auditLog>Audit log</span></button></nav></header>
 <main class=grid><section>
 <div class="card console">
 <div class=hero>
-<div class=row><span id=mode data-i18n-prefix=voiceMode>Voice mode: Fallback</span><small id=spend></small><select id=lang aria-label="Speech language"><option value=te-IN>తెలుగు</option><option value=hi-IN>हिन्दी</option><option value=en-IN>English</option></select></div>
-<div class=stage><div class=waves></div><img src=/web/box.svg alt="Paytm Soundbox"></div>
+<div class="row hero-top"><div class=voice-chip><span id=mode class=mode-neutral>Browser voice</span><select id=lang aria-label="Speech language"><option value=te-IN>తెలుగు</option><option value=hi-IN>हिन्दी</option><option value=en-IN>English</option></select></div><small id=spend></small></div>
+<div class=stage id=stage data-wave=idle><div class=waves></div><img src=/web/box.svg alt="Paytm Soundbox"><span id=waveState class=wave-label data-i18n=waveIdle>Idle</span></div>
 <button id=mic><svg viewBox="0 0 24 24"><rect x=9 y=2 width=6 height=13 rx=3 /><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/></svg><span id=hint data-i18n=holdToTalk>Hold to talk</span></button>
 <p id=heard aria-live=polite data-i18n=speakPrompt>Speak in English, Hindi or Telugu</p></div>
 <form id=ask><input id=q autocomplete=off data-i18n-placeholder=askPlaceholder placeholder="Ask about a balance or record an entry…" aria-label="Ask Khata Voice"><button aria-label=Send class=primary><svg viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></form>
-<div class=chips><button id=bal data-i18n=checkBalance>Check balance</button><button id=rank data-i18n=creditRisk>Credit risk</button><button id=today data-i18n=todaysTotals>Today’s totals</button></div>
+<div class=chips><button id=bal data-i18n=checkBalance>Check balance</button><button id=rank data-i18n=creditRisk>Credit risk</button><button id=today data-i18n=todaysTotals>Today’s totals</button><button id=addCust data-i18n=addCustomerBtn>Add customer</button><button id=addCred data-i18n=addCreditBtn>Add credit</button></div>
 </div>
 <div id=draft class=card hidden></div><div id=messages></div>
-<div class="card assistant"><div class=row><b><span class=spark>✦</span> Khata Voice</b><button id=replay aria-label="Read aloud"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></svg></button></div><p id=answer aria-live=polite></p><div id=extra></div></div>
+<div class="card assistant" id=answerCard><div class=row><b><span class=spark>✦</span> Khata Voice</b><button id=replay aria-label="Read aloud"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></svg></button></div><p id=answer aria-live=polite data-i18n=readyPrompt>Tap a quick action or hold the mic to ask about your khata.</p><div id=extra></div></div>
 </section>
 <section><div class="card pass">
 <div class="row head"><h2><svg><use href=#book /></svg><span data-i18n=passbook>Passbook</span></h2><button id=pay><svg><use href=#qr /></svg><span data-i18n=simulateQr>Simulate QR payment</span></button></div>
 <div class=person><b id=avatar></b><select id=customer aria-label=Customer></select><button id=export data-i18n=exportBtn title="Export customer record (JSON)">Export</button></div>
-<div class=summary><small data-i18n=recordedBalance>Recorded balance</small><h1 id=total></h1><div id=split></div></div>
+<div id=riskBanner class=risk-banner hidden></div>
+<div class=summary><div class=row><small data-i18n=recordedBalance>Recorded balance</small><button type=button id=statusHelp class=help-btn aria-label="Status meanings" title="Status meanings">?</button></div><h1 id=total></h1><div id=split></div></div>
 <div class="row entries"><h3 data-i18n=entries>Entries</h3><select id=filter aria-label="Filter entries"><option value="" data-i18n=allStatuses>All statuses</option><option value=Confirmed data-i18n=confirmed>Confirmed</option><option value=Pending data-i18n=pending>Pending</option><option value=Unconfirmed data-i18n=unconfirmed>Unconfirmed</option><option value=Disputed data-i18n=disputed>Disputed</option><option value="Verified by payment" data-i18n=verifiedByPayment>Verified by payment</option><option value=History data-i18n=history>History</option></select></div>
 <div id=rows></div>
-<div class=setting><label><input type=checkbox id=cash> <span data-i18n=cashSetting>Request confirmation for cash payments</span></label></div>
-</div><footer data-i18n=footerNote>Shop-owner records only · Updates are limited to entry confirmations. Customers can STOP updates or request data export or deletion from the shop.</footer></section></main>
+<div class=setting><label><input type=checkbox id=cash> <span data-i18n=cashSetting>Request confirmation for cash payments</span></label><small class=consent-note data-i18n=consentOneLine>Customer consent is required before sending confirmation links.</small></div>
+</div><footer><span data-i18n=footerHackathon>Hackathon prototype, not an official Paytm product</span> · <span data-i18n=footerNote>Shop-owner records only · Updates are limited to entry confirmations. Customers can STOP updates or request data export or deletion from the shop.</span></footer></section></main>
 <dialog id=dialog><div class=row><h2 id=heading></h2><button id=close aria-label=Close>×</button></div><div id=panel></div></dialog>
-<dialog id=langDialog><h2 id=langTitle>Choose your language / अपनी भाषा चुनें / మీ భాషను ఎంచుకోండి</h2><p id=langSub style="color:var(--muted);margin:6px 0 14px"></p><div class=row style="gap:8px;flex-wrap:wrap"><button class="primary langPick" data-lang="te-IN">తెలుగు</button><button class="primary langPick" data-lang="hi-IN">हिन्दी</button><button class="primary langPick" data-lang="en-IN">English</button></div></dialog>
-<dialog id=passDialog><h2 id=passTitle></h2><form id=passForm><input id=passInput type=password autocomplete=current-password required style="margin:10px 0"><p id=passErr style="color:#f87171;font-size:13px;margin:4px 0"></p><button class=primary id=passBtn></button></form></dialog>
+<dialog id=langDialog><h2 id=langTitle>Choose your language / अपनी भाषा चुनें / మీ భాషను ఎంచుకోండి</h2><p id=langSub style="color:#58708a;margin:6px 0 14px"></p><div class=row style="gap:8px;flex-wrap:wrap"><button class="primary langPick" data-lang="te-IN">తెలుగు</button><button class="primary langPick" data-lang="hi-IN">हिन्दी</button><button class="primary langPick" data-lang="en-IN">English</button></div></dialog>
+<dialog id=passDialog><h2 id=passTitle></h2><form id=passForm><input id=passInput type=password autocomplete=current-password required style="margin:10px 0"><p id=passErr style="color:#b91c1c;font-size:13px;margin:4px 0"></p><button class=primary id=passBtn></button></form></dialog>
 <script src=/web/i18n.js></script><script src=/web/owner.js></script><script src=/web/voice.js></script></body></html>

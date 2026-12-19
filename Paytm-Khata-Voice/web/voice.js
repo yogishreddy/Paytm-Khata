@@ -1,24 +1,35 @@
 let socket,ctx,stream,processor,rec,holding=false,playing=[],next=0,heard='',spoken='',timer,ignore=false
 let activeTier='fallback',sarvamChunks=[],sarvamAudio=null
+function setWave(w){
+ const st=$('stage'),lb=$('waveState')
+ if(st)st.dataset.wave=w
+ if(lb&&typeof tr==='function')lb.textContent=tr('wave'+w[0].toUpperCase()+w.slice(1))
+}
 function silence(){
  window.speechSynthesis?.cancel()
  if(sarvamAudio){sarvamAudio.pause();sarvamAudio.src='';sarvamAudio=null}
  for(const p of playing)p.stop()
  playing=[];next=0
+ if(!holding)setWave('idle')
 }
 function say(t){
  if(!window.speechSynthesis||holding||!t)return
  silence()
  const u=new SpeechSynthesisUtterance(t)
  u.lang=/[ఀ-౿]/.test(t)?'te-IN':/[ऀ-ॿ]/.test(t)?'hi-IN':'en-IN'
+ u.onstart=()=>setWave('speaking')
+ u.onend=u.onerror=()=>{if(!holding)setWave('idle')}
+ setWave('speaking')
  speechSynthesis.speak(u)
 }
 function mode(label){
  if(label===true)label='Live'
  if(label===false)label='Fallback'
  const key=label==='Sarvam'?'tierSarvam':label==='Live'?'tierLive':'tierFallback'
- $('mode').textContent=tr('voiceMode')+': '+tr(key)
- $('mode').classList.toggle('online',label==='Live'||label==='Sarvam')
+ $('mode').textContent=tr(key)
+ const online=label==='Live'||label==='Sarvam'
+ $('mode').classList.toggle('online',online)
+ $('mode').classList.toggle('mode-neutral',!online)
 }
 function sarvamMode(){
  if(socket){socket.onclose=null;socket.close();socket=null}
@@ -49,11 +60,12 @@ function live(){
   if(ws!==socket)return
   if(typeof data!=='string'){
    if(!ctx||holding||ignore)return
+   setWave('speaking')
    const pcm=new Int16Array(data),b=ctx.createBuffer(1,pcm.length,24000)
    b.getChannelData(0).set(Float32Array.from(pcm,x=>x/32768))
    const p=ctx.createBufferSource();p.buffer=b;p.connect(ctx.destination)
    next=Math.max(ctx.currentTime,next);p.start(next);next+=b.duration;playing.push(p)
-   p.onended=()=>playing=playing.filter(a=>a!==p)
+   p.onended=()=>{playing=playing.filter(a=>a!==p);if(!playing.length&&!holding)setWave('idle')}
    return
   }
   const x=JSON.parse(data)
@@ -62,7 +74,7 @@ function live(){
   if(x.inputTranscription)$('heard').textContent=heard+=x.inputTranscription
   if(x.result&&x.result.say)show(x.result,false)
   if(x.outputTranscription&&!holding&&!ignore){clearTimeout(timer);$('answer').textContent=spoken+=x.outputTranscription}
-  if(x.done&&spoken)clearTimeout(timer)
+  if(x.done&&spoken){clearTimeout(timer);if(!playing.length&&!holding)setWave('idle')}
  }
 }
 function encodeWav(chunks,sampleRate){
@@ -79,7 +91,7 @@ function encodeWav(chunks,sampleRate){
 async function sendSarvamAudio(blob){
  const fd=new FormData();fd.append('audio',blob,'voice.wav');fd.append('lang',$('lang').value)
  const ac=new AbortController(),t=setTimeout(()=>ac.abort(),15000)
- $('heard').textContent=tr('transcribing')
+ $('heard').textContent=tr('transcribing');setWave('thinking')
  try{
   const r=await fetch('/voice/sarvam/'+sid,{method:'POST',body:fd,signal:ac.signal})
   const x=await r.json()
@@ -89,15 +101,18 @@ async function sendSarvamAudio(blob){
   if(x.usage&&$('spend'))$('spend').textContent='₹'+Number(x.usage.total_spend_inr).toFixed(2)+' · '+x.usage.total_stt_seconds+'s STT · '+x.usage.total_tts_chars+' chars'
   if(x.audio&&!holding){
    silence();sarvamAudio=new Audio('data:'+(x.audio_mime||'audio/mpeg')+';base64,'+x.audio)
-   sarvamAudio.play().catch(()=>{})
-  }
- }catch(e){failoverFromSarvam(e.name==='AbortError'?'Sarvam timed out.':e.message)}
+   sarvamAudio.onended=sarvamAudio.onerror=()=>{if(!holding)setWave('idle')}
+   setWave('speaking')
+   sarvamAudio.play().catch(()=>{setWave('idle')})
+  }else if(!holding)setWave('idle')
+ }catch(e){setWave('idle');failoverFromSarvam(e.name==='AbortError'?'Sarvam timed out.':e.message)}
  finally{clearTimeout(t)}
 }
 async function press(e){
  if(holding)return
  if(e.pointerId!==undefined)$('mic').setPointerCapture(e.pointerId)
  holding=true;silence();clearTimeout(timer);heard=spoken='';ignore=true;sarvamChunks=[]
+ setWave('listening')
  $('mic').classList.add('active');$('hint').textContent=tr('releaseToSend');$('heard').textContent=tr('listening')
  if(activeTier==='sarvam'||socket?.ready){
   try{
@@ -138,11 +153,12 @@ function release(){
   if(activeTier==='sarvam'&&sarvamChunks.length){
    sendSarvamAudio(encodeWav(sarvamChunks,ctx?.sampleRate||16000))
   }else if(socket?.ready){
+   setWave('thinking')
    socket.send('end')
-   timer=setTimeout(()=>{fallback();$('heard').textContent=tr('noLiveResponse')},17000)
-  }
- }else if(rec)rec.stop()
- else $('heard').textContent=tr('holdPrompt')
+   timer=setTimeout(()=>{fallback();setWave('idle');$('heard').textContent=tr('noLiveResponse')},17000)
+  }else setWave('idle')
+ }else if(rec){setWave('thinking');rec.stop()}
+ else{setWave('idle');$('heard').textContent=tr('holdPrompt')}
 }
 $('mic').onpointerdown=press
 $('mic').onpointerup=$('mic').onpointercancel=release
