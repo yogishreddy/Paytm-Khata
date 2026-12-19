@@ -1,5 +1,7 @@
 # Paytm Khata
 
+[Open the live judging demo](https://paytm-khata.onrender.com/) · Fictional data only · Select **Try the demo shop** and open **QR-1042**.
+
 **One QR payment, two entries.** A shopkeeper says how much of Ravi’s ₹1,000 payment covered groceries. Khata separates ₹300 of sales from ₹700 of old dues and shows Ravi’s balance falling from ₹1,500 to ₹800. The merchant must confirm before anything is posted.
 
 [One-page pitch](pitch/Khata-Split.pdf) · [Case study](CASE-STUDY.md) · [Three-minute walkthrough](DEMO.md)

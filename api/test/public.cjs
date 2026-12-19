@@ -6,7 +6,7 @@ const base = process.argv[2] || 'http://127.0.0.1:4198';
   let browser;
   try{
     for(let i=0;i<60;i++){
-      const ready=await fetch(base+'/api/ready').catch(()=>null);
+      const ready=await fetch(base+'/api/ready',{signal:AbortSignal.timeout(5000)}).catch(()=>null);
       if(ready?.ok)break;
       await new Promise(resolve=>setTimeout(resolve,500));
     }
@@ -14,6 +14,7 @@ const base = process.argv[2] || 'http://127.0.0.1:4198';
     browser=await chromium.launch({channel:'chrome'});
     for(const first of [true,false]){
       const page=await browser.newPage({viewport:{width:390,height:844}});
+      page.on('response',res=>{if(res.status()>=500)throw Error(res.url())});
       await page.goto(base,{waitUntil:'domcontentloaded'});
       assert(await page.isHidden('#step-phone'));
       await page.click('#demo-login');

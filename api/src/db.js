@@ -5,7 +5,7 @@ const { Pool } = require('pg');
 const { databaseUrl } = require('./config');
 const log = require('./logger');
 
-const pool = process.env.BOLI_LOCAL ? require('./local-pg') : new Pool({ connectionString: databaseUrl, max: 10, idleTimeoutMillis: 30000 });
+const pool = process.env.PUBLIC_DEMO ? require('./guest-db') : process.env.BOLI_LOCAL ? require('./local-pg') : new Pool({ connectionString: databaseUrl, max: 10, idleTimeoutMillis: 30000 });
 pool.on?.('error', (err) => log.error({ err: err.message }, 'idle pg client error'));
 
 function query(text, params) { return pool.query(text, params); }
