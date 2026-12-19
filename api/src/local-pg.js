@@ -1,7 +1,7 @@
 'use strict';
 const { PGlite } = require('@electric-sql/pglite');
 const path = require('path');
-const database = new PGlite(process.env.BOLI_LOCAL === 'test' ? 'memory://' : path.join(__dirname, '../.local-shop'));
+const database = new PGlite(['test','memory'].includes(process.env.BOLI_LOCAL) ? 'memory://' : path.join(__dirname, '../.local-shop'));
 
 // Use the same migrations and SQL as PostgreSQL. PGlite serializes transactions.
 function client(pg) {

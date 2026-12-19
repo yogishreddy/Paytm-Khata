@@ -1,54 +1,9 @@
-# Render blueprint — deploy Paytm Khata straight from the GitHub repo.
-# In Render: New + → Blueprint → pick bobby-nandigam/BoliLedger → Apply.
-#
-# This provisions a managed PostgreSQL and ONE public web service that serves
-# both the REST API and the frontend (same origin). Voice uses the built-in
-# browser recognizer here; to add self-hosted Whisper, see the commented
-# service block at the bottom (needs a paid instance with enough RAM).
-
-databases:
-  - name: boliledger-db
-    databaseName: boliledger
-    user: boli
-    plan: free
-
 services:
   - type: web
-    name: boliledger
-    runtime: docker
-    dockerfilePath: ./Dockerfile.deploy
-    dockerContext: .
+    name: paytm-khata
+    runtime: node
     plan: free
-    healthCheckPath: /api/health
-    autoDeploy: true
-    envVars:
-      - key: DATABASE_URL
-        fromDatabase:
-          name: boliledger-db
-          property: connectionString
-      - key: JWT_SECRET
-        generateValue: true
-      - key: NODE_ENV
-        value: production
-      - key: EXPOSE_OTP
-        value: "true"      # demo login without an SMS gateway; set false for real prod
-      - key: DEMO_PHONE
-        value: "9999999999"
-
-# ---------------------------------------------------------------------------
-# Optional: self-hosted Whisper STT (needs a paid plan — the model uses ~1GB+).
-# The frontend auto-detects /stt and otherwise falls back to built-in voice.
-# To enable: uncomment, then set STT_URL on the web service and reverse-proxy
-# /stt to this service (or expose it and point the frontend at its URL).
-#
-#  - type: web
-#    name: boliledger-stt
-#    runtime: docker
-#    dockerfilePath: ./stt/Dockerfile
-#    dockerContext: ./stt
-#    plan: standard
-#    healthCheckPath: /stt/health
-#    envVars:
-#      - key: WHISPER_MODEL
-#        value: small
-# ---------------------------------------------------------------------------
+    region: singapore
+    buildCommand: npm ci --prefix api --include=dev
+    startCommand: node api/public.js
+    healthCheckPath: /api/ready

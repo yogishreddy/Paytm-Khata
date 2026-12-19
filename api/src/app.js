@@ -28,7 +28,7 @@ function createApp() {
   }));
   app.use(cors());
   app.use(express.json({ limit: '64kb' }));
-  app.use(pinoHttp({ logger: log, autoLogging: { ignore: (req) => req.url === '/api/health' } }));
+  if (!process.env.PUBLIC_DEMO) app.use(pinoHttp({ logger: log, autoLogging: { ignore: (req) => req.url === '/api/health' } }));
 
   // Liveness (process up) and readiness (dependencies ok).
   app.get('/api/health', (_req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
@@ -38,7 +38,8 @@ function createApp() {
   });
 
   // Public auth endpoints.
-  app.use('/api/auth', require('./routes/auth.routes'));
+  if (process.env.PUBLIC_DEMO) require('./public-demo')(app);
+  else app.use('/api/auth', require('./routes/auth.routes'));
 
   // Everything below requires a valid shop session.
   app.use('/api', requireAuth);
@@ -54,6 +55,7 @@ function createApp() {
     app.use(express.static(dir));
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/api') || req.path.startsWith('/stt')) return next();
+      if (process.env.PUBLIC_DEMO) return res.redirect('/');
       res.sendFile(path.join(dir, 'index.html'));
     });
   }

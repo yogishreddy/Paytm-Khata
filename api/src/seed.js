@@ -9,10 +9,15 @@ async function seedDemo() {
   const { rows } = await db.query('SELECT count(*)::int AS n FROM shops');
   if (rows[0].n > 0) return;
 
-  await db.withTx(async (c) => {
+  await createShop(demoPhone);
+  log.info('seeded demo shop');
+}
+
+async function createShop(owner) {
+  return db.withTx(async (c) => {
     const shop = (await c.query(
       'INSERT INTO shops (name, owner_phone) VALUES ($1, $2) RETURNING id',
-      ['Demo Kirana Store', demoPhone]
+      ['Demo Kirana Store', owner]
     )).rows[0];
 
     const custRows = [
@@ -55,8 +60,8 @@ async function seedDemo() {
         [shop.id, ids[name], type, amount, note]
       );
     }
+    return {id:shop.id, name:'Demo Kirana Store'};
   });
-  log.info('seeded demo shop');
 }
 
-module.exports = { seedDemo };
+module.exports = { seedDemo, createShop };

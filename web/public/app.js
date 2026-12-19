@@ -516,7 +516,7 @@
   // Return to the phone step with a message, clearing any stale/consumed code.
   function resetToPhone(msg) {
     loginPhone = '';
-    el('step-otp').hidden = true; el('step-phone').hidden = false;
+    el('step-otp').hidden = true; el('step-phone').hidden = !!document.documentElement.dataset.demo;
     el('otp').value = ''; el('dev-code').hidden = true;
     loginErr(msg || '');
   }
@@ -588,6 +588,14 @@
       if (authBusy) return;
       authBusy = true; el('demo-login').disabled = true; loginErr('');
       try {
+        if (document.documentElement.dataset.demo) {
+          var guest = await api('/api/auth/demo', {method:'POST'});
+          token = guest.token;
+          localStorage.setItem('bl.token', token);
+          localStorage.setItem('bl.shop', guest.shop.name);
+          enterApp(guest.shop.name);
+          return;
+        }
         var r = await api('/api/auth/request-otp', { method: 'POST', body: JSON.stringify({ phone: '9999999999' }) });
         if (!r.devCode) { loginErr('Demo code unavailable (OTP exposure disabled)'); return; }
         var v = await api('/api/auth/verify-otp', { method: 'POST', body: JSON.stringify({ phone: r.phone, code: r.devCode }) });

@@ -8,10 +8,10 @@ const log = require('./logger');
 (async () => {
   await db.waitForDb();
   await db.runMigrations();
-  await seedDemo();
+  if (!process.env.PUBLIC_DEMO) await seedDemo();
 
   const app = createApp();
-  const server = app.listen(cfg.port, process.env.BOLI_LOCAL ? '127.0.0.1' : undefined, () => log.info(`api listening on :${cfg.port} (${cfg.nodeEnv})`));
+  const server = app.listen(cfg.port, process.env.PUBLIC_DEMO ? '0.0.0.0' : process.env.BOLI_LOCAL ? '127.0.0.1' : undefined, () => log.info(`api listening on :${cfg.port} (${cfg.nodeEnv})`));
 
   // Graceful shutdown: stop accepting connections, then drain the pool.
   const shutdown = (sig) => {
