@@ -64,7 +64,7 @@ async def main():
     r=await ask('yes',lambda r:'sent' in r)
     j=r['entry_id']
     l.respond(token(),'CONFIRMED')
-    check('linked correction',status(i)=='SUPERSEDED' and status(j)=='CONFIRMED' and l.one('select * from book where id=?',j)['previous']==i and l.get_balance(1)['total']=='₹1,700')
+    check('linked correction',status(i)=='SUPERSEDED' and status(j)=='CONFIRMED' and l.one('select * from book where id=?',j)['previous']==i and l.get_balance(1)['total']==money(cents(prior['total'][1:].replace(',',''))-45000+30000))
     await ask('Priya paid 50 cash',lambda r:r.get('type')=='payment')
     r=await ask('yes',lambda r:'sent' in r)
     with patch.dict(os.environ,TIMEOUT_SECONDS='0'): l.expire()
