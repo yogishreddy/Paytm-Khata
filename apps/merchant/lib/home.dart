@@ -201,10 +201,10 @@ class _SpeakPageState extends State<SpeakPage> {
 
   String _status() {
     final v = m.voice;
-    if (v.listening) return m.t('listening');
+    if (v.listening) return m.t(m.tapMode ? 'listeningTap' : 'listening');
     if (m.busy) return m.t('thinking');
     if (v.speaking) return m.t('speaking');
-    return m.t('holdHint');
+    return m.t('tapOrHoldHint');
   }
 
   Widget _owedCard(TextTheme tt) => Container(
@@ -329,31 +329,49 @@ class MicButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final on = m.voice.listening;
-    return Listener(
-      onPointerDown: (_) {
-        HapticFeedback.mediumImpact();
-        m.micDown();
-      },
-      onPointerUp: (_) => m.micUp(),
-      onPointerCancel: (_) => m.micUp(),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        width: on ? 168 : 150,
-        height: on ? 168 : 150,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: on ? green : navy,
-          boxShadow: [BoxShadow(color: (on ? green : cyan).withValues(alpha: .35), blurRadius: on ? 36 : 22, spreadRadius: on ? 10 : 2)],
+    final level = on ? m.voice.level : 0.0;
+    return Semantics(
+      button: true,
+      label: m.t('tapOrHold'),
+      child: Listener(
+        onPointerDown: (_) {
+          HapticFeedback.mediumImpact();
+          m.micDown();
+        },
+        onPointerUp: (_) => m.micUp(),
+        onPointerCancel: (_) => m.micUp(),
+        child: SizedBox(
+          width: 200,
+          height: 200,
+          child: Stack(alignment: Alignment.center, children: [
+            // Loudness ring: grows with the voice so the owner can see it is hearing them.
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 90),
+              width: on ? 170 + 30 * level : 150,
+              height: on ? 170 + 30 * level : 150,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: (on ? green : cyan).withValues(alpha: on ? .18 + .2 * level : .12)),
+            ),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              width: on ? 160 : 150,
+              height: on ? 160 : 150,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: on ? green : navy,
+                boxShadow: [BoxShadow(color: (on ? green : cyan).withValues(alpha: .35), blurRadius: on ? 30 : 22, spreadRadius: on ? 6 : 2)],
+              ),
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(on ? (m.tapMode ? Icons.stop_rounded : Icons.graphic_eq) : Icons.mic, color: Colors.white, size: 56),
+                const SizedBox(height: 4),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Text(m.t(on ? (m.tapMode ? 'tapToStop' : 'letGo') : 'tapOrHold'),
+                      textAlign: TextAlign.center, maxLines: 2, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                ),
+              ]),
+            ),
+          ]),
         ),
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Icon(on ? Icons.graphic_eq : Icons.mic, color: Colors.white, size: 56),
-          const SizedBox(height: 4),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Text(m.t('holdToTalk'),
-                textAlign: TextAlign.center, maxLines: 2, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
-          ),
-        ]),
       ),
     );
   }

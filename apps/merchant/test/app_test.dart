@@ -79,7 +79,7 @@ void main() {
     // Speak tab
     expect(find.text('Customers owe you'), findsOneWidget);
     expect(find.text('₹1,050'), findsOneWidget);
-    expect(find.text('Hold to talk'), findsOneWidget);
+    expect(find.text('Tap or hold to talk'), findsOneWidget);
     expect(find.text('Give credit'), findsOneWidget);
     expect(find.text('Got payment'), findsOneWidget);
     // Customers tab: highest balance first, settled customer says All paid

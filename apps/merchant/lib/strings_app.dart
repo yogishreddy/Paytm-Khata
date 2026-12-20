@@ -4,6 +4,12 @@ import 'strings.dart';
 
 const Map<String, Map<String, String>> appStrings = {
   'en': {
+    'tapOrHold': 'Tap or hold to talk',
+    'tapOrHoldHint': 'Tap and speak, or hold like a voice note',
+    'tapToStop': 'Tap to stop',
+    'letGo': 'Let go when done',
+    'listeningTap': 'Listening… stops when you stop talking',
+    'didntHear': 'I did not hear anything. Tap the mic and speak.',
     'tabCredit': 'Credit check',
     'creditTitle': 'Can I give khata?',
     'creditSub': 'Based on how each customer paid back in the last 90 days.',
@@ -76,6 +82,12 @@ const Map<String, Map<String, String>> appStrings = {
     'noEntries': 'No entries yet.',
   },
   'hi': {
+    'tapOrHold': 'बोलने के लिए दबाएँ',
+    'tapOrHoldHint': 'टैप करके बोलें, या वॉइस नोट की तरह दबाकर रखें',
+    'tapToStop': 'रोकने के लिए टैप करें',
+    'letGo': 'बोलकर छोड़ें',
+    'listeningTap': 'सुन रहा हूँ… आप रुकेंगे तो अपने आप रुकेगा',
+    'didntHear': 'कुछ सुनाई नहीं दिया। माइक दबाकर बोलें।',
     'tabCredit': 'उधार जाँच',
     'creditTitle': 'क्या उधार दें?',
     'creditSub': 'पिछले 90 दिनों में ग्राहक ने कैसे चुकाया, उस पर आधारित।',
@@ -148,6 +160,12 @@ const Map<String, Map<String, String>> appStrings = {
     'noEntries': 'अभी कोई प्रविष्टि नहीं।',
   },
   'te': {
+    'tapOrHold': 'మాట్లాడటానికి నొక్కండి',
+    'tapOrHoldHint': 'నొక్కి మాట్లాడండి, లేదా వాయిస్ నోట్‌లా పట్టుకోండి',
+    'tapToStop': 'ఆపడానికి నొక్కండి',
+    'letGo': 'పూర్తయ్యాక వదలండి',
+    'listeningTap': 'వింటున్నాను… మీరు ఆపగానే ఆగుతుంది',
+    'didntHear': 'ఏమీ వినిపించలేదు. మైక్ నొక్కి మాట్లాడండి.',
     'tabCredit': 'అప్పు తనిఖీ',
     'creditTitle': 'అప్పు ఇవ్వొచ్చా?',
     'creditSub': 'గత 90 రోజుల్లో కస్టమర్ ఎలా తిరిగి చెల్లించారో దాని ఆధారంగా.',
