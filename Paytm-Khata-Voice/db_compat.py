@@ -35,6 +35,15 @@ def _translate_sql(sql: str) -> str:
     return s
 
 
+def prepare_sql(sql: str, has_params: bool) -> str:
+    # With parameters, psycopg reads % as a placeholder marker, so a literal %
+    # (e.g. LIKE '%' || ? || '%') must be written %%. Without parameters it must not.
+    sql = sql.strip()
+    if has_params:
+        sql = sql.replace('%', '%%')
+    return _translate_sql(sql)
+
+
 class DictRow(dict):
     """Supports both dict['col'] and row[0] positional access like sqlite3.Row."""
     def __init__(self, data: dict):
@@ -123,7 +132,7 @@ class PgDB:
                 self._conn.autocommit = True
 
     def execute(self, sql: str, params=()):
-        pg_sql = _translate_sql(sql.strip())
+        pg_sql = prepare_sql(sql, bool(params))
         # Auto-append RETURNING id for inserts into serial-id tables
         needs_id = False
         m = re.match(r'^\s*INSERT\s+INTO\s+(customers|transactions|audit)\b', pg_sql, re.I)
