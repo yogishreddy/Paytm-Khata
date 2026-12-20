@@ -4,15 +4,17 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:material_ui/material_ui.dart' show SizedBox;
+import 'package:material_ui/material_ui.dart' show Size, SizedBox;
 import 'package:khata_merchant/api.dart';
 import 'package:khata_merchant/main.dart';
 
 final _state = {
   'shop': 'Sri Lakshmi Stores',
   'customers': [
-    {'id': 1, 'name': 'Ramesh Kumar', 'consent': 1, 'lang': 'en', 'phone': '9000000001'},
+    {'id': 1, 'name': 'Ramesh Kumar', 'consent': 1, 'lang': 'en', 'phone': '9000000001', 'due': '₹1,050', 'due_paise': 105000, 'waiting': 1, 'disputed': 0},
+    {'id': 2, 'name': 'Priya Sharma', 'consent': 1, 'lang': 'hi', 'phone': '9000000003', 'due': '₹0', 'due_paise': 0, 'waiting': 0, 'disputed': 0},
   ],
+  'total_due': '₹1,050',
   'rows': [
     {'id': 110, 'type': 'credit', 'amount': '₹250', 'status': 'DISPUTED', 'date': '2026-12-15', 'version': 1, 'detail': ''},
     {'id': 100, 'type': 'payment', 'amount': '₹150', 'status': 'VERIFIED_BY_PAYMENT', 'date': '2026-12-05', 'version': 1, 'detail': ''},
@@ -59,7 +61,7 @@ void main() {
     await expectLater(api.voice([0, 1], 'en'), throwsA(isA<ApiException>().having((e) => e.failover, 'failover', true)));
   });
 
-  testWidgets('console shows balance, entries and the advisory label', (tester) async {
+  testWidgets('speak, customers and customer page show plain words', (tester) async {
     final api = KhataApi(client: MockClient((req) async {
       final p = req.url.path;
       if (p.endsWith('/auth/status')) return _json({'required': false, 'authenticated': true});
@@ -67,15 +69,34 @@ void main() {
       if (p.contains('/events/')) return http.Response('', 404);
       return _json(_state);
     }));
+    tester.view.physicalSize = const Size(1080, 3600);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(KhataApp(api: api));
+    for (var i = 0; i < 15; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // Speak tab
+    expect(find.text('Customers owe you'), findsOneWidget);
+    expect(find.text('₹1,050'), findsOneWidget);
+    expect(find.text('Hold to talk'), findsOneWidget);
+    expect(find.text('Give credit'), findsOneWidget);
+    expect(find.text('Got payment'), findsOneWidget);
+    // Customers tab: highest balance first, settled customer says All paid
+    await tester.tap(find.text('Customers').last);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Ramesh Kumar'), findsOneWidget);
+    expect(find.text('1 waiting'), findsOneWidget);
+    expect(find.text('All paid'), findsOneWidget);
+    // Customer page
+    await tester.tap(find.text('Ramesh Kumar'));
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('₹1,050'), findsOneWidget);
-    expect(find.text('Passbook'), findsOneWidget);
-    expect(find.text('Hold to talk'), findsOneWidget);
-    expect(find.textContaining('Advisory'), findsWidgets);
+    expect(find.text('Recent entries'), findsOneWidget);
     expect(find.text('−₹150'), findsOneWidget);
+    expect(find.text('Customer says the amount is wrong'), findsOneWidget);
+    expect(find.textContaining('You decide.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 4));
   });
@@ -86,5 +107,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Enter shop passcode'), findsOneWidget);
     expect(find.text('Unlock'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
   });
 }

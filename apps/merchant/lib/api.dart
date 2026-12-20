@@ -69,6 +69,9 @@ class KhataApi {
     }
   }
 
+  Future<String?> readPref(String key) => _store.read(key: 'pref_$key');
+  Future<void> writePref(String key, String value) => _store.write(key: 'pref_$key', value: value);
+
   Future<void> logout() async {
     _token = null;
     await _store.delete(key: 'token');

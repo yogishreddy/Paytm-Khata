@@ -1,0 +1,205 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import 'api.dart';
+import 'strings_app.dart';
+import 'voice.dart';
+
+/// App state shared by every screen: the ledger snapshot, the last reply,
+/// the entry waiting for review, and the voice controller.
+class KhataModel extends ChangeNotifier {
+  KhataModel(this.api) : voice = VoiceController(api) {
+    voice.addListener(notifyListeners);
+  }
+
+  final KhataApi api;
+  final VoiceController voice;
+
+  String lang = 'en';
+  Map<String, dynamic>? state;
+  int cid = 0;
+  int _after = -1;
+  bool busy = false;
+  bool offline = false;
+  bool loggedOut = false;
+
+  String heard = '';
+  String answer = '';
+  Map<String, dynamic> reply = {};
+
+  /// Messages to show briefly (customer confirmed, link copied, errors).
+  final notices = StreamController<String>.broadcast();
+
+  StreamSubscription<void>? _events;
+  Timer? _poll;
+  bool _disposed = false;
+
+  String t(String key, [Map<String, Object>? args]) => tr(lang, key, args);
+
+  List<Map<String, dynamic>> get customers =>
+      ((state?['customers'] as List?) ?? []).cast<Map<String, dynamic>>();
+  List<Map<String, dynamic>> get waiting =>
+      ((state?['messages'] as List?) ?? []).cast<Map<String, dynamic>>();
+  Map<String, dynamic>? get pending => (state?['pending'] as Map?)?.cast<String, dynamic>();
+  Map<String, dynamic> get balance => (state?['balance'] as Map?)?.cast<String, dynamic>() ?? {};
+  List<Map<String, dynamic>> get rows => ((state?['rows'] as List?) ?? []).cast<Map<String, dynamic>>();
+  Map<String, dynamic>? get risk => (state?['selected_risk'] as Map?)?.cast<String, dynamic>();
+  List<Map<String, dynamic>> get history => ((state?['audit'] as List?) ?? []).cast<Map<String, dynamic>>();
+
+  Future<void> start() async {
+    lang = await api.readPref('lang') ?? 'en';
+    try {
+      final h = await api.health();
+      voice.configure(serverVoice: h['sarvam'] == true);
+    } catch (_) {}
+    await refresh();
+    if (_disposed) return;
+    _listen();
+    // Backup in case the live stream drops on a mobile network.
+    _poll = Timer.periodic(const Duration(seconds: 15), (_) => refresh());
+  }
+
+  Future<void> setLang(String l) async {
+    lang = l;
+    notifyListeners();
+    await api.writePref('lang', l);
+    await refresh();
+  }
+
+  void _listen() {
+    _events?.cancel();
+    _events = api.events().listen((_) => refresh(), onError: (_) => _relisten(), onDone: _relisten);
+  }
+
+  void _relisten() {
+    if (_disposed || loggedOut) return;
+    Future<void>.delayed(const Duration(seconds: 3), () {
+      if (!_disposed && !loggedOut) _listen();
+    });
+  }
+
+  Future<void> refresh() async {
+    try {
+      final s = await api.state(cid: cid, after: _after, lang: lang);
+      if (_disposed) return;
+      state = s;
+      offline = false;
+      cid = (s['balance']?['customer_id'] as int?) ?? cid;
+      final audit = (s['audit'] as List?) ?? [];
+      if (audit.isNotEmpty) _after = audit.first['id'] as int;
+      notifyListeners();
+      for (final n in ((s['notices'] as List?) ?? []).cast<String>()) {
+        notices.add(n);
+        unawaited(voice.say(n, lang));
+      }
+    } on ApiException catch (e) {
+      if (e.unauthorized) return logout();
+    } catch (_) {
+      if (!offline && !_disposed) {
+        offline = true;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// Shows one customer's passbook.
+  Future<void> select(int id) async {
+    cid = id;
+    notifyListeners();
+    await refresh();
+  }
+
+  Future<void> logout() async {
+    loggedOut = true;
+    _events?.cancel();
+    _poll?.cancel();
+    await api.logout();
+    notifyListeners();
+  }
+
+  Future<void> run(String action, {Map<String, dynamic>? data, bool speak = true}) async {
+    if (busy) return;
+    busy = true;
+    notifyListeners();
+    await voice.silence();
+    try {
+      final r = await api.owner(action, cid: cid == 0 ? null : cid, lang: lang, data: data);
+      show(r, speak: speak);
+    } on ApiException catch (e) {
+      if (e.unauthorized) return logout();
+      answer = e.message;
+    } on TimeoutException {
+      answer = t('timeoutErr');
+    } catch (_) {
+      answer = t('offline');
+    } finally {
+      busy = false;
+      notifyListeners();
+      await refresh();
+    }
+  }
+
+  void show(Map<String, dynamic> r, {bool speak = true}) {
+    reply = r;
+    if (r['customer_id'] is int) cid = r['customer_id'] as int;
+    answer = (r['say'] ?? '').toString();
+    notifyListeners();
+    if (speak) unawaited(voice.say(answer, lang));
+  }
+
+  void ask(String q) {
+    q = q.trim();
+    if (q.isEmpty) return;
+    heard = q;
+    answer = t('thinking');
+    notifyListeners();
+    run('ask', data: {'q': q});
+  }
+
+  Future<void> micDown() async {
+    final err = await voice.start(lang);
+    if (err != null) notices.add(err);
+  }
+
+  Future<void> micUp() async {
+    if (!voice.listening) return;
+    answer = t('thinking');
+    notifyListeners();
+    final turn = await voice.stop(lang);
+    if (turn.error != null) {
+      answer = turn.error!;
+      notifyListeners();
+      return;
+    }
+    heard = turn.transcript;
+    if (turn.result != null) {
+      // The server already ran the request and is playing its spoken reply.
+      show(turn.result!, speak: false);
+      await refresh();
+    } else if (turn.transcript.isNotEmpty) {
+      ask(turn.transcript);
+    } else {
+      answer = t('holdHint');
+      notifyListeners();
+    }
+  }
+
+  // Plain-language actions used by buttons.
+  void giveCredit(String name, String amount) => ask('$name took $amount on credit');
+  void gotPayment(String name, String amount) => ask('$name paid $amount');
+  void addCustomer(String name, String phone) => ask('Add new customer $name${phone.isNotEmpty ? ', phone $phone' : ''}');
+  Future<void> save(Map<String, dynamic> d, {String phone = '', bool agree = false}) =>
+      run('save', data: {'pending_id': d['pending_id'], 'phone': phone, 'agree': agree});
+  Future<void> cancel() => run('cancel', speak: false);
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _events?.cancel();
+    _poll?.cancel();
+    notices.close();
+    voice.dispose();
+    super.dispose();
+  }
+}
