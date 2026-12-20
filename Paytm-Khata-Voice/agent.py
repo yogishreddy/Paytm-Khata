@@ -168,6 +168,22 @@ class Session:
             return kind,amount
         return None,None
 
+    BALANCE_Q=r'\b(owe|owes|balance|due|dues|baki|baaki|bakaya|kitna|entha|enta)\b|बाकी|बकाया|कितना|బాకీ|ఎంత'
+
+    def fast_path(self,q):
+        # Clear, common requests skip the AI round trips: one full customer
+        # name plus either an amount (credit/payment) or a balance question.
+        # Anything else (first name only, unknown name, other intents) goes to Gemini.
+        s=norm(q)
+        for a,b in _TRANSLIT.items(): s=s.replace(a,b)
+        if self.pending or self.choices or self.pending_new_customer or self.duplicate_candidate: return False
+        if re.search(BLOCK,s) or re.search(OFF_TOPIC,s) or re.search(r'\b(add|create|new|correct|void|wrong|undo|risk|today)\b',s): return False
+        names=[c[0].lower() for c in self.l.db.execute('select name from customers')]
+        hits=[n for n in names if re.search(r'\b'+re.escape(n)+r'\b',s)]
+        if len(hits)!=1 or sum(1 for n in names if n==hits[0])!=1: return False
+        kind,amt=self._entry_intent(s)
+        return bool(kind and amt) or bool(re.search(self.BALANCE_Q,s))
+
     def local(self,q):
         s=norm(q)
         for a,b in _TRANSLIT.items(): s=s.replace(a,b)
@@ -249,6 +265,10 @@ class Session:
         if re.fullmatch(YES,self.turn) and self.pending:self.lang=previous_lang
         if not KEY or not online or re.search(BLOCK,self.turn) or re.fullmatch(YES+'|no|cancel|नहीं|వద్దు',self.turn) or self.choices:
             return self.local(q)
+        if self.fast_path(q):
+            r=self.local(q)
+            self.provider='fast'
+            return r
         context=f'Today {date()}. Selected shop language: {norm_lang(lang)}. Previous customer id {self.cid}. Draft {self.pending}.'
         contents=[dict(role='user',parts=[dict(text=q)])]
         url='https://generativelanguage.googleapis.com/v1beta/models/'+os.getenv('TEXT_MODEL','gemini-3.5-flash-lite')+':generateContent'

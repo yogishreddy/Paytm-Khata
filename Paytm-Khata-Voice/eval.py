@@ -146,6 +146,12 @@ async def main():
         fresh_db=connect(':memory:'); seed(fresh_db); fresh=Session(Ledger(fresh_db))
         fresh.start(q,lg)
         check(f'script name {lg}: {q}',fresh.call('find_customer',dict(name=q)).get('id')==want)
+    # Fast path: clear requests skip the AI; unclear ones do not
+    fp_db=connect(':memory:'); seed(fp_db); fp=Session(Ledger(fp_db))
+    for q,want in (('What does Priya Sharma owe?',True),('Ravi Teja took 350 on credit',True),('రవి తేజ 350 రూపాయలు అప్పు తీసుకున్నాడు',True),
+                   ('प्रिया शर्मा का कितना बाकी है',True),('What does Ramesh owe?',False),('Mohan took 200 on credit',False),
+                   ('Who is risky?',False),('Delete Priya Sharma',False),('Add new customer Priya Sharma',False)):
+        fp.start(q,'en'); check(f'fast path {want}: {q}',fp.fast_path(q)==want)
     # Gemini API 429 failover -> local fallback
     with patch('agent.KEY','fake-key'),patch('httpx.AsyncClient.post',side_effect=httpx.ConnectError('rate limit')):
         r_gem_fail=await session.ask('How much does Priya owe?',lang='en',online=True)
