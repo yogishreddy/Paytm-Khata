@@ -66,6 +66,28 @@ class KhataModel extends ChangeNotifier {
     return joinUrl;
   }
 
+  Map<String, dynamic>? collections;
+
+  Future<void> loadCollections() async {
+    try {
+      collections = await api.collections(lang);
+      if (!_disposed) notifyListeners();
+    } catch (_) {}
+  }
+
+  /// Records that a reminder went out. Returns an error message, or null.
+  Future<String?> markReminded(int customerId, String tone) async {
+    try {
+      await api.owner('reminder_sent', lang: lang, data: {'cid': customerId, 'tone': tone});
+      unawaited(loadCollections());
+      return null;
+    } on ApiException catch (e) {
+      return e.message;
+    } catch (_) {
+      return t('offline');
+    }
+  }
+
   Future<void> approveJoin(String rid) => run('approve_join', data: {'rid': rid});
   Future<void> rejectJoin(String rid) => run('reject_join', data: {'rid': rid}, speak: false);
 
@@ -79,6 +101,7 @@ class KhataModel extends ChangeNotifier {
     } catch (_) {}
     await refresh();
     if (_disposed) return;
+    unawaited(loadCollections());
     _listen();
     // Backup in case the live stream drops on a mobile network.
     _poll = Timer.periodic(const Duration(seconds: 15), (_) => refresh());
@@ -86,6 +109,7 @@ class KhataModel extends ChangeNotifier {
 
   Future<void> setLang(String l) async {
     lang = l;
+    unawaited(loadCollections());
     notifyListeners();
     await api.writePref('lang', l);
     await refresh();

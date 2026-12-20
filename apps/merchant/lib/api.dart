@@ -89,6 +89,9 @@ class KhataApi {
   /// Every customer's repayment pattern, highest concern first (advisory only).
   Future<Map<String, dynamic>> risk() => _get('/risk/$sessionId');
 
+  /// Collections agent: today's reminder plan, skipped customers and results.
+  Future<Map<String, dynamic>> collections(String lang) => _get('/collections/$sessionId', {'lang': lang});
+
   /// The link customers open by scanning the shop's QR code.
   Future<Map<String, dynamic>> joinLink() => _get('/join-link/$sessionId');
 

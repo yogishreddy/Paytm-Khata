@@ -160,6 +160,58 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   });
 
+  testWidgets('collections agent card and plan with skip reasons', (tester) async {
+    final api = KhataApi(client: MockClient((req) async {
+      final p = req.url.path;
+      if (p.endsWith('/auth/status')) return _json({'required': false, 'authenticated': true});
+      if (p.endsWith('/health')) return _json({'ok': true, 'sarvam': false});
+      if (p.contains('/events/')) return http.Response('', 404);
+      if (p.contains('/collections/')) {
+        return _json({
+          'say': '2 reminders ready today, ₹2,700 to collect.',
+          'total': '₹2,700',
+          'upi': false,
+          'report': {'reminded': 3, 'paid': 2, 'collected': '₹900', 'days': 7},
+          'plan': [
+            {'customer_id': 4, 'name': 'Suresh Gupta', 'due': '₹2,475', 'tone': 'firm', 'oldest_days': 77, 'ignored': 2, 'lang': 'hi',
+             'message': 'नमस्ते Suresh, ...', 'wa_url': 'https://wa.me/919000000004?text=x'},
+            {'customer_id': 3, 'name': 'Priya Sharma', 'due': '₹225', 'tone': 'gentle', 'oldest_days': 9, 'ignored': 0, 'lang': 'en',
+             'message': 'Namaste Priya, ...', 'wa_url': 'https://wa.me/919000000003?text=x'},
+          ],
+          'skipped': [
+            {'customer_id': 6, 'name': 'Ravi Teja', 'due': '₹2,200', 'why': 'dispute'},
+          ],
+        });
+      }
+      return _json(_state);
+    }));
+    tester.view.physicalSize = const Size(1080, 3600);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(KhataApp(api: api));
+    for (var i = 0; i < 15; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text("Today's collections"), findsOneWidget);
+    expect(find.text('2 reminders ready · ₹2,700'), findsOneWidget);
+    await tester.tap(find.text("Today's collections"));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('2 reminders ready today, ₹2,700 to collect.'), findsOneWidget);
+    expect(find.text('Firm'), findsOneWidget);
+    expect(find.text('Gentle'), findsOneWidget);
+    expect(find.text('No payment after 2 reminders'), findsOneWidget);
+    expect(find.text('Send on WhatsApp'), findsNWidgets(2));
+    expect(find.text('2 of 3 paid after reminders · ₹900'), findsOneWidget);
+    expect(find.text('Has an open dispute — sort it out first'), findsOneWidget);
+    await tester.tap(find.text('Skip').first);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Send on WhatsApp'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 4));
+  });
+
   testWidgets('passcode screen appears when the server requires login', (tester) async {
     final api = KhataApi(client: MockClient((req) async => _json({'required': true, 'authenticated': false})));
     await tester.pumpWidget(KhataApp(api: api));
