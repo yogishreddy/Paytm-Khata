@@ -353,6 +353,17 @@ async def state(sid:str,req:Request,cid:int=0,after:int=-1,lang:str='en'):
     s=owner(sid); l=s.l; req_lang=norm_lang(lang); base=public_base(req)
     customers=[dict(c) for c in db.execute('select id,name,consent,lang,phone from customers order by id')]
     if not customers:raise ValueError('No customers in this shop.')
+    # One query for every customer's balance, for the app's customer list.
+    sums={r['customer_id']:r for r in db.execute("""select customer_id,
+        sum(case when type='credit' then amount else -amount end) due,
+        sum(case when status='PENDING_CONFIRMATION' then 1 else 0 end) waiting,
+        sum(case when status='DISPUTED' then 1 else 0 end) disputed
+      from book where status not in ('VOID','SUPERSEDED') group by customer_id""")}
+    total_due=0
+    for c in customers:
+        r=sums.get(c['id']); due=int(r['due'] or 0) if r else 0
+        total_due+=max(due,0)
+        c.update(due=money(due),due_paise=due,waiting=int(r['waiting'] or 0) if r else 0,disputed=int(r['disputed'] or 0) if r else 0)
     cid=cid or customers[0]['id']
     rows=[dict(x,amount=money(x['amount']),date=date(x['created_at']),ts=x['created_at']) for x in db.execute('select * from book where customer_id=? order by id desc',(cid,))]
     awaiting_count=db.execute("select count(*) from book where status=?",(PENDING,)).fetchone()[0]
@@ -378,7 +389,7 @@ async def state(sid:str,req:Request,cid:int=0,after:int=-1,lang:str='en'):
             value=money(x['amount'])
             other=json.loads(x['detail']).get('their_amount') if ev=='DISPUTED' else None
             notices.append(notice_msg(ev,name,value,other,lang=req_lang))
-    return dict(shop=l.shop,cash=l.cash,customers=customers,rows=rows,messages=messages,audit=audit[:60],notices=notices,
+    return dict(shop=l.shop,cash=l.cash,customers=customers,total_due=money(total_due),rows=rows,messages=messages,audit=audit[:60],notices=notices,
         awaiting_count=awaiting_count,selected_risk=selected_risk,
         balance=localized(l.get_balance(cid),req_lang),pending=localized(dict(s.pending),req_lang) if s.pending else None,live=bool(KEY),sarvam=bool(os.getenv('SARVAM_API_KEY','').strip()),
         voice_mode=os.getenv('VOICE_MODE',sarvam_voice.VOICE_MODE).lower(),

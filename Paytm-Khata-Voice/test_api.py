@@ -92,6 +92,14 @@ class ApiTest(unittest.TestCase):
         finally:
             sarvam_voice.sarvam_stt = orig
 
+    def test_state_lists_every_customer_balance(self):
+        h = {'Authorization': 'Bearer ' + self.login()['token']}
+        st = TestClient(srv.app).get('/api/v1/state/t5?cid=1', headers=h).json()
+        ramesh = next(c for c in st['customers'] if c['id'] == 1)
+        self.assertEqual(ramesh['due'], st['balance']['total'])
+        self.assertIn('waiting', ramesh)
+        self.assertTrue(st['total_due'].startswith('₹'))
+
     def test_postgres_sql_escapes_literal_percent(self):
         from db_compat import prepare_sql
         q = "SELECT * FROM t WHERE (?='' OR name LIKE '%'||?||'%')"
