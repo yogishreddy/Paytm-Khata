@@ -52,6 +52,19 @@ python -m uvicorn app:app --host 127.0.0.1 --port 8000
 | `DEMO_PASSCODE` | *(empty)* | Optional shop passcode protecting the owner console and `/admin/seed`. |
 | `PUBLIC_BASE_URL` | *(request origin)* | Public HTTPS URL used for CORS and customer confirmation links/QR codes. |
 | `TIMEOUT_SECONDS` | `86400` | Confirmation link expiration window (use `120` in live demos). |
+| `AUTH_SECRET` | *(derived from passcode)* | Secret that signs login tokens. Set a long random value in production. |
+| `TOKEN_TTL_SECONDS` | `43200` | How long a login token stays valid (12 hours). |
+| `MAX_AUDIO_BYTES` | `2097152` | Largest voice upload accepted (2 MB). |
+
+## API for mobile apps
+
+Every JSON route is also served under `/api/v1` (for example `/api/v1/state/{sid}`). Full list: `/docs` or `/openapi.json`.
+
+1. `POST /api/v1/auth/login` with `{"passcode": "..."}` returns `{"token": "...", "expires_in": 43200}`.
+2. Send `Authorization: Bearer <token>` on every owner request. For the Gemini Live WebSocket, pass `?token=<token>`.
+3. When a request returns 401, log in again.
+
+The web app keeps using the same login through an HttpOnly cookie.
 
 ## Privacy, Consent & Ledger Guarantees
 
@@ -72,6 +85,7 @@ python -m uvicorn app:app --host 127.0.0.1 --port 8000
 
 ```powershell
 python test_ledger.py
+python test_api.py
 python eval.py
 python smoke_e2e.py
 python smoke_cloud.py
