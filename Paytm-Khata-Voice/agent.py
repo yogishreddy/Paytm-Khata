@@ -28,6 +28,12 @@ _UNITS={'zero':0,'one':1,'two':2,'three':3,'four':4,'five':5,'six':6,'seven':7,'
 _SCALES={'hundred':100,'sau':100,'vanda':100,'vandalu':100,'vandala':100,'सौ':100,'వందలు':100,'వందల':100,'వంద':100,'thousand':1000,'hazaar':1000,'hazar':1000,'veyyi':1000,'vey':1000,'vela':1000,'हजार':1000,'हज़ार':1000,'వెయ్యి':1000,'వేలు':1000,'వేల':1000}
 _TRANSLIT={'रमेश':'ramesh','రమేష్':'ramesh','कुमार':'kumar','కుమార్':'kumar','राव':'rao','రావు':'rao','प्रिया':'priya','ప్రియ':'priya','ప్రియా':'priya','सुरेश':'suresh','సురేష్':'suresh','अनिता':'anita','అనిత':'anita','रवि':'ravi','రవి':'ravi','लक्ष्मी':'lakshmi','లక్ష్మి':'lakshmi','मीना':'meena','మీనా':'meena','अर्जुन':'arjun','అర్జున్':'arjun','फराह':'farah','ఫరా':'farah','किरण':'kiran','కిరణ్':'kiran','नेहा':'neha','నేహా':'neha','शर्मा':'sharma','శర్మ':'sharma','गुप्ता':'gupta','గుప్తా':'gupta','रेड्डी':'reddy','రెడ్డి':'reddy','पटेल':'patel','పటేల్':'patel','सिंह':'singh','సింగ్':'singh','खान':'khan','ఖాన్':'khan','दास':'das','దాస్':'das','जैन':'jain','జైన్':'jain','देवी':'devi','దేవి':'devi','तेजा':'teja','తేజ':'teja'}
 def norm(q): return q.translate(_DIGITS).lower().strip(' .!?।,')
+def entry_kind(s):
+    # Repayment words win; then credit words ("उधार दिए" = gave on credit); then plain "gave" = payment.
+    if re.search(r'\b(paid|payment|chukaya|chukta|wapas|returned|repaid|kattadu)\b|जमा|चुकाया|वापस|చెల్లించి|చెల్లించాడు|చెల్లించింది|కట్టాడు',s): return 'payment'
+    if re.search(r'\b(credit|udhar|udhaar|took|teesukunnadu|teesukunnaru|le liya|le gaya|aruvu|appu)\b|उधार|लिया|అప్పు|అరువు|తీసుకున్నాడు|తీసుకుంది',s): return 'credit'
+    if re.search(r'\b(cash|diya|de diya|gave|ichadu|ichaadu|ichindi)\b|दिए|दिया|ఇచ్చాడు|ఇచ్చింది',s): return 'payment'
+    return 'credit'
 _CLIENTS={}
 def gemini_client():
     # Reuse one connection pool per event loop: saves a TLS handshake on every request.
@@ -164,11 +170,7 @@ class Session:
         vals=re.findall(r'\d+(?:\.\d+)?',s.replace(',',''))
         amount=vals[-1] if vals else extract_number_words(s)
         if amount and re.search(r'\b(took|credit|paid|payment|cash|udhar|udhaar|gave|aruvu|appu|teesukunnadu|teesukunnaru|le liya|le gaya|diya|de diya|chukaya|wapas|ichadu|ichaadu|ichindi|kattadu)\b|उधार|लिया|दिया|चुकाया|वापस|అప్పు|అరువు|తీసుకున్నాడు|చెల్లించి|ఇచ్చాడు|కట్టాడు|दिए|जमा',s):
-            # Repayment words win; then credit words ("उधार दिए" = gave on credit); then plain "gave" = payment.
-            if re.search(r'\b(paid|payment|chukaya|chukta|wapas|returned|repaid|kattadu)\b|जमा|चुकाया|वापस|చెల్లించి|చెల్లించాడు|కట్టాడు',s): kind='payment'
-            elif re.search(r'\b(credit|udhar|udhaar|took|teesukunnadu|teesukunnaru|le liya|le gaya|aruvu|appu)\b|उधार|लिया|అప్పు|అరువు|తీసుకున్నాడు',s): kind='credit'
-            elif re.search(r'\b(cash|diya|de diya|gave|ichadu|ichaadu|ichindi)\b|दिए|दिया|ఇచ్చాడు',s): kind='payment'
-            else: kind='credit'
+            kind=entry_kind(s)
             return kind,amount
         return None,None
 
@@ -259,7 +261,7 @@ class Session:
         if 'status' in s or 'confirmed' in s: return self.call('get_confirmation_status',dict(customer_id=cid))
         if amount and re.search('can |headroom|more|another',s): return self.call('credit_headroom',dict(customer_id=cid,extra_amount=amount))
         if 'settle' in s or amount and re.search('took|credit|paid|payment|cash|udhar|udhaar|gave|aruvu|appu|teesukunnadu|teesukunnaru|le liya|le gaya|diya|de diya|chukaya|wapas|ichadu|ichaadu|ichindi|kattadu|उधार|लिया|दिया|चुकाया|वापस|అప్పు|అరువు|తీసుకున్నాడు|చెల్లించి|ఇచ్చాడు|కట్టాడు|दिए|जमा',s):
-            kind='settle' if 'settle' in s else 'payment' if re.search('paid|payment|cash|diya|de diya|chukaya|wapas|ichadu|ichaadu|ichindi|kattadu|जमा|दिए|दिया|चुकाया|वापस|చెల్లించి|ఇచ్చాడు|కట్టాడు',s) else 'credit'
+            kind='settle' if 'settle' in s else entry_kind(s)
             return self.call('propose_entry',dict(customer_id=cid,type=kind,amount=amount))
         return self.call('get_balance',dict(customer_id=cid))
 
