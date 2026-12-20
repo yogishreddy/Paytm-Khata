@@ -176,6 +176,14 @@ async def main():
                    ('प्रिया शर्मा का कितना बाकी है',True),('What does Ramesh owe?',False),('Mohan took 200 on credit',False),
                    ('Who is risky?',False),('Delete Priya Sharma',False),('Add new customer Priya Sharma',False)):
         fp.start(q,'en'); check(f'fast path {want}: {q}',fp.fast_path(q)==want)
+    # Corrections never go to the AI, even when it is available
+    k_db=connect(':memory:'); seed(k_db); kl=Ledger(k_db); ks=Session(kl)
+    await ks.ask('Farah Khan took 400 on credit',lang='en',online=False)
+    ks.start('yes','en'); ks.allowed=ks.pending; cr=ks.call('confirm_entry',dict(pending_id=ks.pending['pending_id']))
+    tk=kl.db.execute('SELECT token FROM messages WHERE entry_id=?',(cr['entry_id'],)).fetchone()[0]; kl.respond(tk,'DISPUTED','It was 300',300)
+    with patch('agent.KEY','fake-key'),patch('httpx.AsyncClient.post',side_effect=AssertionError('AI must not be called')):
+        rc=await ks.ask('Correct Farah Khan to 300',lang='en',online=True)
+        check('correction stays on exact rules',rc.get('previous')==cr['entry_id'] and rc.get('pending_id'))
     # Gemini API 429 failover -> local fallback
     with patch('agent.KEY','fake-key'),patch('httpx.AsyncClient.post',side_effect=httpx.ConnectError('rate limit')):
         r_gem_fail=await session.ask('How much does Priya owe?',lang='en',online=True)
