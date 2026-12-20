@@ -15,6 +15,7 @@ dependencies:
   http: ^1.7.0
   material_ui: ^1.1.0
   path_provider: ^2.1.7
+  qr_flutter: ^4.1.0
   record: ^7.2.0
   share_plus: ^13.3.1
   speech_to_text: ^7.5.0

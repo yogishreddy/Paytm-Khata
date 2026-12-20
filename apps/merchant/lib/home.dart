@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'credit.dart';
 import 'customers.dart';
+import 'join.dart';
 import 'model.dart';
 import 'ui.dart';
 import 'voice.dart';
@@ -78,6 +80,11 @@ class _HomeShellState extends State<HomeShell> {
       appBar: AppBar(
         title: const Brand(),
         actions: [
+          IconButton(
+            tooltip: m.t('newCustomerQr'),
+            onPressed: () => showJoinQr(context, m),
+            icon: Badge(isLabelVisible: m.joinRequests.isNotEmpty, label: Text('${m.joinRequests.length}'), child: const Icon(Icons.qr_code_2)),
+          ),
           LangButton(lang: m.lang, onPick: m.setLang),
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert),
@@ -107,16 +114,21 @@ class _HomeShellState extends State<HomeShell> {
               : IndexedStack(index: tab, children: [
                   SpeakPage(m: m),
                   CustomersPage(m: m),
+                  CreditPage(m: m),
                   WaitingPage(m: m),
                 ]),
         ),
       ]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
-        onDestinationSelected: (i) => setState(() => tab = i),
+        onDestinationSelected: (i) {
+          setState(() => tab = i);
+          if (i == 2) m.loadRisk();
+        },
         destinations: [
           NavigationDestination(icon: const Icon(Icons.mic_none), selectedIcon: const Icon(Icons.mic), label: m.t('tabSpeak')),
           NavigationDestination(icon: const Icon(Icons.people_outline), selectedIcon: const Icon(Icons.people), label: m.t('tabCustomers')),
+          NavigationDestination(icon: const Icon(Icons.verified_user_outlined), selectedIcon: const Icon(Icons.verified_user), label: m.t('tabCredit')),
           NavigationDestination(
             icon: Badge(isLabelVisible: waitingCount > 0, label: Text('$waitingCount'), child: const Icon(Icons.schedule)),
             label: m.t('tabWaiting'),

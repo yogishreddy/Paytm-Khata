@@ -86,6 +86,12 @@ class KhataApi {
   Future<Map<String, dynamic>> owner(String action, {int? cid, String lang = 'en', Map<String, dynamic>? data}) =>
       _send('POST', '/owner/$sessionId', {'action': action, 'cid': cid, 'lang': lang, ...?data});
 
+  /// Every customer's repayment pattern, highest concern first (advisory only).
+  Future<Map<String, dynamic>> risk() => _get('/risk/$sessionId');
+
+  /// The link customers open by scanning the shop's QR code.
+  Future<Map<String, dynamic>> joinLink() => _get('/join-link/$sessionId');
+
   /// Sends recorded speech to the server (Sarvam speech-to-text and voice reply).
   Future<Map<String, dynamic>> voice(List<int> wav, String lang) async {
     final req = http.MultipartRequest('POST', _u('/voice/sarvam/$sessionId'))

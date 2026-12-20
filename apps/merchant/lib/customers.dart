@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'home.dart' show riskColor, riskWord;
+import 'join.dart';
 import 'model.dart';
 import 'ui.dart';
 
@@ -27,6 +28,27 @@ class _CustomersPageState extends State<CustomersPage> {
           decoration: InputDecoration(hintText: m.t('searchCustomers'), prefixIcon: const Icon(Icons.search)),
         ),
       ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+        child: Row(children: [
+          Expanded(
+            child: FilledButton.icon(
+              onPressed: () => showJoinQr(context, m),
+              icon: Badge(isLabelVisible: m.joinRequests.isNotEmpty, label: Text('${m.joinRequests.length}'), child: const Icon(Icons.qr_code_2)),
+              label: Text(m.t('showQr')),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: () => addCustomerFlow(context, m),
+              icon: const Icon(Icons.person_add_alt_1),
+              label: Text(m.t('addByHand')),
+            ),
+          ),
+        ]),
+      ),
+      if (m.joinRequests.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: JoinRequests(m: m)),
       Expanded(
         child: RefreshIndicator(
           onRefresh: m.refresh,
