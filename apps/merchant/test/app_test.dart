@@ -1,0 +1,90 @@
+import 'dart:convert';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart' show SizedBox;
+import 'package:khata_merchant/api.dart';
+import 'package:khata_merchant/main.dart';
+
+final _state = {
+  'shop': 'Sri Lakshmi Stores',
+  'customers': [
+    {'id': 1, 'name': 'Ramesh Kumar', 'consent': 1, 'lang': 'en', 'phone': '9000000001'},
+  ],
+  'rows': [
+    {'id': 110, 'type': 'credit', 'amount': '₹250', 'status': 'DISPUTED', 'date': '2026-12-15', 'version': 1, 'detail': ''},
+    {'id': 100, 'type': 'payment', 'amount': '₹150', 'status': 'VERIFIED_BY_PAYMENT', 'date': '2026-12-05', 'version': 1, 'detail': ''},
+  ],
+  'messages': [],
+  'audit': [
+    {'id': 7, 'ts': 1797310284.0, 'actor': 'owner', 'event': 'BLOCKED', 'name': null, 'entry_id': null, 'detail': 'delete'},
+  ],
+  'notices': [],
+  'awaiting_count': 0,
+  'selected_risk': {'label': 'Watch', 'reasons': ['Oldest unpaid credit is 20 days old']},
+  'balance': {'customer_id': 1, 'name': 'Ramesh Kumar', 'total': '₹1,050', 'confirmed': '₹500', 'unconfirmed': '₹550', 'disputed': '₹0'},
+  'pending': null,
+};
+
+http.Response _json(Object body, [int status = 200]) =>
+    http.Response.bytes(utf8.encode(jsonEncode(body)), status, headers: {'content-type': 'application/json'});
+
+void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  test('login stores token and sends it as Bearer on later calls', () async {
+    final seen = <String, String?>{};
+    final api = KhataApi(client: MockClient((req) async {
+      seen[req.url.path] = req.headers['Authorization'];
+      if (req.url.path == '/api/v1/auth/login') return _json({'ok': true, 'token': 'abc.def', 'expires_in': 60});
+      return _json(_state);
+    }));
+    await api.restore();
+    await api.login('pass');
+    await api.state();
+    expect(seen['/api/v1/auth/login'], isNull);
+    expect(seen.entries.firstWhere((e) => e.key.startsWith('/api/v1/state/')).value, 'Bearer abc.def');
+    expect(api.sessionId, startsWith('app-'));
+  });
+
+  test('401 surfaces as unauthorized, failover flag is read', () async {
+    final api = KhataApi(client: MockClient((req) async {
+      if (req.url.path.contains('/voice/')) return _json({'failover': true, 'error': 'Sarvam STT unavailable'}, 503);
+      return _json({'error': 'Unauthorized'}, 401);
+    }));
+    await api.restore();
+    await expectLater(api.state(), throwsA(isA<ApiException>().having((e) => e.unauthorized, 'unauthorized', true)));
+    await expectLater(api.voice([0, 1], 'en'), throwsA(isA<ApiException>().having((e) => e.failover, 'failover', true)));
+  });
+
+  testWidgets('console shows balance, entries and the advisory label', (tester) async {
+    final api = KhataApi(client: MockClient((req) async {
+      final p = req.url.path;
+      if (p.endsWith('/auth/status')) return _json({'required': false, 'authenticated': true});
+      if (p.endsWith('/health')) return _json({'ok': true, 'sarvam': false});
+      if (p.contains('/events/')) return http.Response('', 404);
+      return _json(_state);
+    }));
+    await tester.pumpWidget(KhataApp(api: api));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('₹1,050'), findsOneWidget);
+    expect(find.text('Passbook'), findsOneWidget);
+    expect(find.text('Hold to talk'), findsOneWidget);
+    expect(find.textContaining('Advisory'), findsWidgets);
+    expect(find.text('−₹150'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('passcode screen appears when the server requires login', (tester) async {
+    final api = KhataApi(client: MockClient((req) async => _json({'required': true, 'authenticated': false})));
+    await tester.pumpWidget(KhataApp(api: api));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Enter shop passcode'), findsOneWidget);
+    expect(find.text('Unlock'), findsOneWidget);
+  });
+}
