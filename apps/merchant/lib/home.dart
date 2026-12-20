@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'collections.dart';
 import 'credit.dart';
 import 'customers.dart';
 import 'join.dart';
@@ -159,7 +160,9 @@ class _SpeakPageState extends State<SpeakPage> {
         Text('${m.t('greeting')}, ${m.state?['shop'] ?? ''}', style: tt.bodySmall?.copyWith(fontSize: 15)),
         const SizedBox(height: 12),
         _owedCard(tt),
-        const SizedBox(height: 22),
+        const SizedBox(height: 10),
+        CollectionsCard(m: m),
+        const SizedBox(height: 18),
         Center(child: MicButton(m: m)),
         const SizedBox(height: 14),
         Center(child: Text(_status(), style: tt.titleMedium?.copyWith(color: muted), textAlign: TextAlign.center)),
