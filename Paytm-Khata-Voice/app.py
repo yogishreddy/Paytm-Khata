@@ -4,13 +4,17 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from urllib.parse import quote
 from collections import defaultdict
-import hmac, hashlib, io, qrcode, qrcode.image.svg
+import hmac, hashlib, io, base64, qrcode, qrcode.image.svg
+from fastapi.routing import APIRoute, APIWebSocketRoute
 from seed import seed
 from live import *
 import sarvam_voice
 from i18n import norm_lang, t as i18n_t, notice_msg, qr_paid_msg, whatsapp_msg
 
-app=FastAPI(title='Paytm Khata Voice')
+app=FastAPI(title='Paytm Khata Voice',version='1.0.0')
+API_V1='/api/v1'
+MAX_AUDIO_BYTES=int(os.getenv('MAX_AUDIO_BYTES',str(2*1024*1024)))
+TOKEN_TTL=int(os.getenv('TOKEN_TTL_SECONDS',str(12*3600)))
 _PUB=os.getenv('PUBLIC_BASE_URL','').strip().rstrip('/')
 if _PUB:
     app.add_middleware(CORSMiddleware,allow_origins=[_PUB],allow_credentials=True,allow_methods=['GET','POST'],allow_headers=['*'])
@@ -27,9 +31,28 @@ def _rate_ok(key:str,limit:int=60,window:int=60)->bool:
 def _passcode()->str:
     return os.getenv('DEMO_PASSCODE','').strip()
 
-def _auth_sig(code:str)->str:
-    secret=os.getenv('DATABASE_URL','') or code or 'khata-local'
-    return hmac.new(secret.encode(),code.encode(),hashlib.sha256).hexdigest()
+def _secret()->bytes:
+    # AUTH_SECRET should be set in production. The fallback is tied to the
+    # passcode, so changing the passcode signs everyone out.
+    s=os.getenv('AUTH_SECRET','').strip()
+    if s: return s.encode()
+    return hashlib.sha256(('khata:'+_passcode()+':'+os.getenv('DATABASE_URL','')).encode()).digest()
+
+def _b64(b:bytes)->str: return base64.urlsafe_b64encode(b).rstrip(b'=').decode()
+def _unb64(s:str)->bytes: return base64.urlsafe_b64decode(s+'='*(-len(s)%4))
+
+def make_token(ttl:int|None=None)->str:
+    body=_b64(json.dumps({'sub':'owner','exp':int(time.time())+(ttl or TOKEN_TTL)},separators=(',',':')).encode())
+    return body+'.'+_b64(hmac.new(_secret(),body.encode(),hashlib.sha256).digest())
+
+def verify_token(tok:str)->bool:
+    try:
+        body,sig=tok.split('.',1)
+        if not hmac.compare_digest(_unb64(sig),hmac.new(_secret(),body.encode(),hashlib.sha256).digest()): return False
+        data=json.loads(_unb64(body))
+        return data.get('sub')=='owner' and int(data.get('exp',0))>time.time()
+    except Exception:
+        return False
 
 def is_owner_authed(req:Request|None=None,ws:WebSocket|None=None)->bool:
     code=_passcode()
@@ -38,8 +61,10 @@ def is_owner_authed(req:Request|None=None,ws:WebSocket|None=None)->bool:
     if not src: return False
     hdr=src.headers.get('x-demo-passcode','')
     if hdr and hmac.compare_digest(hdr,code): return True
-    tok=src.cookies.get('khata_auth','')
-    return bool(tok and hmac.compare_digest(tok,_auth_sig(code)))
+    auth=src.headers.get('authorization','')
+    if auth.lower().startswith('bearer ') and verify_token(auth[7:].strip()): return True
+    if ws is not None and verify_token(ws.query_params.get('token','')): return True
+    return verify_token(src.cookies.get('khata_auth',''))
 
 @app.middleware('http')
 async def security_headers(req:Request,call_next):
@@ -123,8 +148,15 @@ async def auth_login(req:Request,data:dict):
     given=str(data.get('passcode','')).strip()
     if not hmac.compare_digest(given,code):
         return JSONResponse({'error':'Invalid passcode.'},status_code=401)
+    tok=make_token()
+    resp=JSONResponse({'ok':True,'token':tok,'token_type':'bearer','expires_in':TOKEN_TTL})
+    resp.set_cookie('khata_auth',tok,httponly=True,samesite='lax',secure=public_base(req).startswith('https://'),max_age=TOKEN_TTL)
+    return resp
+
+@app.post('/auth/logout')
+async def auth_logout():
     resp=JSONResponse({'ok':True})
-    resp.set_cookie('khata_auth',_auth_sig(code),httponly=True,samesite='lax',secure=public_base(req).startswith('https://'),max_age=86400*7)
+    resp.delete_cookie('khata_auth')
     return resp
 
 @app.post('/admin/seed')
@@ -228,7 +260,9 @@ async def voice_sarvam(req:Request,sid:str='default',audio:UploadFile=File(...),
     if not _rate_ok(f'sarvam:{ip}',limit=30,window=60):
         return JSONResponse({'failover':True,'error':'Rate limit reached'},status_code=429)
     s=owner(sid)
-    audio_bytes=await audio.read()
+    audio_bytes=await audio.read(MAX_AUDIO_BYTES+1)
+    if len(audio_bytes)>MAX_AUDIO_BYTES:
+        return JSONResponse({'error':'Audio too large'},status_code=413)
     try:
         transcript,detected,stt_sec=await sarvam_voice.sarvam_stt(audio_bytes,audio.filename or 'audio.wav',lang)
     except Exception as exc:
@@ -347,3 +381,13 @@ async def state(sid:str,req:Request,cid:int=0,after:int=-1,lang:str='en'):
         balance=localized(l.get_balance(cid),req_lang),pending=localized(dict(s.pending),req_lang) if s.pending else None,live=bool(KEY),sarvam=bool(os.getenv('SARVAM_API_KEY','').strip()),
         voice_mode=os.getenv('VOICE_MODE',sarvam_voice.VOICE_MODE).lower(),
         spend=dict(stt_seconds=s.stt_seconds,tts_chars=s.tts_chars,spend_inr=s.spend_inr))
+
+# Versioned API for the mobile apps: every JSON route is also served under /api/v1.
+def _add_v1_routes():
+    for r in list(app.routes):
+        if r.path.startswith('/api/') or r.path in ('/','/sw.js','/favicon.ico') or r.path.startswith(('/user','/c/','/web')): continue
+        if isinstance(r,APIRoute):
+            app.add_api_route(API_V1+r.path,r.endpoint,methods=list(r.methods),name='v1_'+r.name,tags=['v1'])
+        elif isinstance(r,APIWebSocketRoute):
+            app.add_api_websocket_route(API_V1+r.path,r.endpoint,name='v1_'+r.name)
+_add_v1_routes()

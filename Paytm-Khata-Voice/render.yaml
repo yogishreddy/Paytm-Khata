@@ -13,6 +13,8 @@ services:
         sync: false
       - key: DEMO_PASSCODE
         sync: false
+      - key: AUTH_SECRET
+        generateValue: true
       - key: PUBLIC_BASE_URL
         sync: false
       - key: VOICE_MODE
