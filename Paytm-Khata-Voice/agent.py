@@ -1,5 +1,5 @@
 from ledger import *
-from i18n import norm_lang, detect_utterance_lang, t as i18n_t, ask_add_customer_msg, duplicate_customer_msg, propose_customer_msg, customer_added_msg
+from i18n import collections_brief, norm_lang, detect_utterance_lang, t as i18n_t, ask_add_customer_msg, duplicate_customer_msg, propose_customer_msg, customer_added_msg
 import asyncio, httpx
 
 KEY=os.getenv('GEMINI_API_KEY','')
@@ -28,6 +28,7 @@ _UNITS={'zero':0,'one':1,'two':2,'three':3,'four':4,'five':5,'six':6,'seven':7,'
 _SCALES={'hundred':100,'sau':100,'vanda':100,'vandalu':100,'vandala':100,'सौ':100,'వందలు':100,'వందల':100,'వంద':100,'thousand':1000,'hazaar':1000,'hazar':1000,'veyyi':1000,'vey':1000,'vela':1000,'हजार':1000,'हज़ार':1000,'వెయ్యి':1000,'వేలు':1000,'వేల':1000}
 _TRANSLIT={'रमेश':'ramesh','రమేష్':'ramesh','कुमार':'kumar','కుమార్':'kumar','राव':'rao','రావు':'rao','प्रिया':'priya','ప్రియ':'priya','ప్రియా':'priya','सुरेश':'suresh','సురేష్':'suresh','अनिता':'anita','అనిత':'anita','रवि':'ravi','రవి':'ravi','लक्ष्मी':'lakshmi','లక్ష్మి':'lakshmi','मीना':'meena','మీనా':'meena','अर्जुन':'arjun','అర్జున్':'arjun','फराह':'farah','ఫరా':'farah','किरण':'kiran','కిరణ్':'kiran','नेहा':'neha','నేహా':'neha','शर्मा':'sharma','శర్మ':'sharma','गुप्ता':'gupta','గుప్తా':'gupta','रेड्डी':'reddy','రెడ్డి':'reddy','पटेल':'patel','పటేల్':'patel','सिंह':'singh','సింగ్':'singh','खान':'khan','ఖాన్':'khan','दास':'das','దాస్':'das','जैन':'jain','జైన్':'jain','देवी':'devi','దేవి':'devi','तेजा':'teja','తేజ':'teja'}
 def norm(q): return q.translate(_DIGITS).lower().strip(' .!?।,')
+REMIND_Q=r'\b(remind|reminder|reminders|collect|collection|collections|vasooli|vasuli|recover)\b|याद दिला|वसूली|గుర్తు చేయ|వసూలు'
 def entry_kind(s):
     # Repayment words win; then credit words ("उधार दिए" = gave on credit); then plain "gave" = payment.
     if re.search(r'\b(paid|payment|chukaya|chukta|wapas|returned|repaid|kattadu)\b|जमा|चुकाया|वापस|చెల్లించి|చెల్లించాడు|చెల్లించింది|కట్టాడు',s): return 'payment'
@@ -190,8 +191,16 @@ class Session:
         kind,amt=self._entry_intent(s)
         return bool(kind and amt) or bool(re.search(self.BALANCE_Q,s))
 
+    def collections_answer(self):
+        p=self.l.collections_plan(); rep=self.l.collections_report()
+        names=', '.join(x['name'] for x in p['plan'][:3])
+        say=collections_brief(len(p['plan']),p['total'],rep,self.lang)+(f' {names}.' if names else '')
+        self.provider='fast'
+        return dict(say=say,collections=True,count=len(p['plan']),total=p['total'])
+
     def local(self,q):
         s=norm(q)
+        if re.search(REMIND_Q,s) and not self.pending: return self.collections_answer()
         for a,b in _TRANSLIT.items(): s=s.replace(a,b)
         if re.search(BLOCK,s) or re.search(OFF_TOPIC,s): return self.call('log_blocked_action',dict(reason=q))
         if self.pending_new_customer and (re.fullmatch(YES,s) or re.search(r'\b(add|yes|create)\b',s)):
@@ -271,6 +280,8 @@ class Session:
         if re.fullmatch(YES,self.turn) and self.pending:self.lang=previous_lang
         if not KEY or not online or re.search(BLOCK,self.turn) or re.fullmatch(YES+'|no|cancel|नहीं|వద్దు',self.turn) or self.choices:
             return self.local(q)
+        if re.search(REMIND_Q,norm(q)) and not self.pending:
+            return self.collections_answer()
         if self.fast_path(q):
             r=self.local(q)
             self.provider='fast'

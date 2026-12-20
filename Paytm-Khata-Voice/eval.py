@@ -158,6 +158,11 @@ async def main():
         d_db=connect(':memory:'); seed(d_db); d=Session(Ledger(d_db))
         r=await d.ask(q,lang=lg,online=False)
         check(f'draft type {want}: {q}',(d.pending or {}).get('type')==want)
+    # Collections agent answers by voice in all three languages
+    for q,lg,word in (('Who should I remind today?','en','reminders'),('आज किसको याद दिलाना है?','hi','याद'),('ఈరోజు ఎవరికి గుర్తు చేయాలి?','te','గుర్తు')):
+        c_db=connect(':memory:'); seed(c_db); cs=Session(Ledger(c_db))
+        r=await cs.ask(q,lang=lg,online=False)
+        check(f'collections by voice {lg}',r.get('collections') is True and word in r.get('say',''))
     # Fast path: clear requests skip the AI; unclear ones do not
     fp_db=connect(':memory:'); seed(fp_db); fp=Session(Ledger(fp_db))
     for q,want in (('What does Priya Sharma owe?',True),('Ravi Teja took 350 on credit',True),('రవి తేజ 350 రూపాయలు అప్పు తీసుకున్నాడు',True),

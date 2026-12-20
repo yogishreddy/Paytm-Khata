@@ -2,14 +2,14 @@ from fastapi import FastAPI, WebSocket, Request, UploadFile, File, Form
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from collections import defaultdict
 import hmac, hashlib, io, base64, qrcode, qrcode.image.svg
 from fastapi.routing import APIRoute, APIWebSocketRoute
 from seed import seed
 from live import *
 import sarvam_voice
-from i18n import norm_lang, t as i18n_t, notice_msg, qr_paid_msg, whatsapp_msg
+from i18n import norm_lang, t as i18n_t, notice_msg, qr_paid_msg, whatsapp_msg, reminder_msg, collections_brief
 
 app=FastAPI(title='Paytm Khata Voice',version='1.0.0')
 API_V1='/api/v1'
@@ -238,6 +238,24 @@ async def join_submit(token:str,req:Request,data:dict):
     notify_owners()
     return r
 
+def upi_link(shop:str,amount_paise:int)->str|None:
+    # Only when the shop has set its own UPI ID; never a made-up one.
+    vpa=os.getenv('UPI_VPA','').strip()
+    if not vpa: return None
+    return 'upi://pay?'+urlencode(dict(pa=vpa,pn=shop,am=f'{amount_paise/100:.2f}',cu='INR',tn='Khata payment'))
+
+@app.get('/collections/{sid}')
+async def collections(sid:str,req:Request,lang:str='en'):
+    # Collections agent: today's plan, who was skipped and why, and outcomes.
+    if not is_owner_authed(req=req): return JSONResponse({'error':'Unauthorized'},status_code=401)
+    l=Ledger(db); p=l.collections_plan(); rep=l.collections_report()
+    for x in p['plan']:
+        x['message']=reminder_msg(x['name'],l.shop,x['due'],x['oldest_days'],x['tone'],x['lang'],upi_link(l.shop,x['due_paise']))
+        digits=re.sub(r'\D','',str(x['phone'] or ''))[-10:]
+        x['wa_url']=f"https://wa.me/91{digits}?text={quote(x['message'])}"
+        x.pop('phone',None)
+    return dict(**p,report=rep,say=collections_brief(len(p['plan']),p['total'],rep,lang),upi=bool(os.getenv('UPI_VPA','').strip()))
+
 @app.get('/risk/{sid}')
 async def risk_all(sid:str,req:Request):
     # Advisory only: every customer's repayment pattern, highest concern first.
@@ -388,6 +406,8 @@ async def action(sid:str,req:Request,data:dict):
                 return dict(say=qr_paid_msg(c['name'],money(n),req_lang),customer_id=cid,entry_id=eid)
             if k=='balance': return localized(l.get_balance(cid),req_lang)
             if k=='risk': return localized(l.risk_rank(),req_lang)
+            if k=='reminder_sent':
+                return l.record_reminder(int(data['cid']),str(data.get('tone','gentle'))[:10])
             if k in ('approve_join','reject_join'):
                 r=l.decide_join(str(data.get('rid','')),k=='approve_join')
                 if r.get('customer_id'): s.cid=r['customer_id']

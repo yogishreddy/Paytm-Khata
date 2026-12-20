@@ -160,6 +160,63 @@ class Ledger:
             facts=dict(outstanding=money(bal),oldest_unpaid_days=age if bal else 0,last_payment_days=last,
                        late_count=late,repaid_pct=ratio if credit else None,has_history=bool(rows)))
 
+    # ---- Collections agent --------------------------------------------------
+    # Plans who to remind today, how firmly, and in which language. Rules are
+    # enforced here in code (consent, STOP, disputes, spacing), never by the AI.
+    REMIND_GAP_DAYS=3
+    MIN_REMIND_PAISE=10000
+
+    def _last_event_ts(self,cid,event):
+        r=self.db.execute('SELECT max(ts) FROM audit WHERE customer_id=? AND event=?',(cid,event)).fetchone()
+        return r[0] if r and r[0] else None
+
+    def collections_plan(self,now=None):
+        now=now or time.time()
+        plan=[]; skipped=[]
+        for c in self.db.execute('SELECT id,name,lang,phone,consent FROM customers').fetchall():
+            cid=c['id']; r=self.score(cid); f=r['facts']
+            due=int(Decimal(f['outstanding'][1:].replace(',',''))*100)
+            if due<=0: continue
+            rows=self.entries(cid)
+            why=None
+            if c['consent']==-1: why='stopped'
+            elif c['consent']!=1 or not c['phone']: why='no_consent'
+            elif any(x['status']=='DISPUTED' for x in rows): why='dispute'
+            last=self._last_event_ts(cid,'REMINDER_SENT')
+            if not why and last and now-last<self.REMIND_GAP_DAYS*DAY: why='recent'
+            if not why and due<self.MIN_REMIND_PAISE: why='small'
+            if not why and r['label']=='OK' and f['oldest_unpaid_days']<7: why='not_due'
+            if why:
+                skipped.append(dict(customer_id=cid,name=c['name'],due=money(due),why=why)); continue
+            # Learn from what happened: reminders since their last payment.
+            paid_at=max([x['created_at'] for x in rows if x['type']=='payment']+[0])
+            ignored=self.db.execute("SELECT count(*) FROM audit WHERE customer_id=? AND event='REMINDER_SENT' AND ts>?",(cid,paid_at)).fetchone()[0]
+            age=f['oldest_unpaid_days']
+            tone='firm' if (r['label']=='Pause new credit' or age>45 or ignored>=2) else 'due' if (r['label']=='Watch' or age>20) else 'gentle'
+            plan.append(dict(customer_id=cid,name=c['name'],phone=c['phone'],lang=c['lang'] or 'en',due=money(due),due_paise=due,
+                             tone=tone,oldest_days=age,ignored=ignored,label=r['label'],priority=r['score']+min(age,90)+10*ignored))
+        plan.sort(key=lambda x:-x['priority'])
+        return dict(plan=plan,skipped=skipped,total=money(sum(x['due_paise'] for x in plan)))
+
+    def record_reminder(self,cid,tone,now=None):
+        now=now or time.time()
+        c=self.customer(cid)
+        if c['consent']!=1 or not c['phone']: raise ValueError('This customer has not agreed to messages.')
+        last=self._last_event_ts(cid,'REMINDER_SENT')
+        if last and now-last<self.REMIND_GAP_DAYS*DAY: raise ValueError('Already reminded in the last 3 days.')
+        self.event('owner','REMINDER_SENT',cid,detail=json.dumps(dict(tone=tone)),ts=now)
+        return dict(ok=True,customer_id=cid)
+
+    def collections_report(self,days=7,now=None):
+        # Outcome: money paid within 7 days after a reminder.
+        now=now or time.time(); since=now-days*DAY
+        reminded=self.db.execute("SELECT customer_id,min(ts) FROM audit WHERE event='REMINDER_SENT' AND ts>? GROUP BY customer_id",(since,)).fetchall()
+        collected=0; payers=0
+        for cid,ts in reminded:
+            got=sum(x['amount'] for x in self.entries(cid) if x['type']=='payment' and x['status']!='DISPUTED' and ts<=x['created_at']<=ts+7*DAY)
+            if got: payers+=1; collected+=got
+        return dict(reminded=len(reminded),paid=payers,collected=money(collected),days=days)
+
     # Customer self sign-up by QR. The customer gives their own name, number and
     # consent; the owner approves before they become a customer.
     JOIN_TABLE="CREATE TABLE IF NOT EXISTS join_requests(id TEXT PRIMARY KEY, name TEXT, phone TEXT, lang TEXT, created_at DOUBLE PRECISION, status TEXT)"

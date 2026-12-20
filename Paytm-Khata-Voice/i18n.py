@@ -201,3 +201,43 @@ def whatsapp_msg(shop: str, kind: str, amount: str, date_str: str, url: str, lan
     if l == 'te':
         return f'{shop} · {k} {amount} ({date_str}). దయచేసి నిర్ధారించండి లేదా అభ్యంతరం చెప్పండి: {url}'
     return f'{shop} · {k} {amount} ({date_str}). Please confirm or dispute: {url}'
+
+
+# ---- Collections agent wording ---------------------------------------------
+_REMINDER = {
+    'en': {
+        'gentle': 'Namaste {name}, a friendly note from {shop}: your khata balance is {amount}. Please pay when convenient. Thank you!',
+        'due': 'Namaste {name}, your khata balance at {shop} is {amount}, pending for {days} days. Please clear it this week. Thank you!',
+        'firm': 'Namaste {name}, your khata balance at {shop} is {amount}, pending for {days} days. Please pay it soon so we can continue credit. Thank you.',
+    },
+    'hi': {
+        'gentle': 'नमस्ते {name}, {shop} से याद दिलाना: आपका बकाया {amount} है। सुविधा अनुसार चुका दें। धन्यवाद!',
+        'due': 'नमस्ते {name}, {shop} में आपका बकाया {amount} है, {days} दिन से बाकी। कृपया इस हफ्ते चुका दें। धन्यवाद!',
+        'firm': 'नमस्ते {name}, {shop} में आपका बकाया {amount} है, {days} दिन से बाकी। उधार जारी रखने के लिए कृपया जल्द चुकाएँ। धन्यवाद।',
+    },
+    'te': {
+        'gentle': 'నమస్తే {name}, {shop} నుండి గుర్తు: మీ బాకీ {amount}. వీలైనప్పుడు చెల్లించండి. ధన్యవాదాలు!',
+        'due': 'నమస్తే {name}, {shop}లో మీ బాకీ {amount}, {days} రోజులుగా ఉంది. దయచేసి ఈ వారం చెల్లించండి. ధన్యవాదాలు!',
+        'firm': 'నమస్తే {name}, {shop}లో మీ బాకీ {amount}, {days} రోజులుగా ఉంది. అప్పు కొనసాగాలంటే దయచేసి త్వరగా చెల్లించండి. ధన్యవాదాలు.',
+    },
+}
+_PAY_LINE = {'en': 'Pay here: {url}', 'hi': 'यहाँ भुगतान करें: {url}', 'te': 'ఇక్కడ చెల్లించండి: {url}'}
+
+
+def reminder_msg(name: str, shop: str, amount: str, days: int, tone: str, lang: str = 'en', pay_url: str | None = None) -> str:
+    l = norm_lang(lang)
+    text = _REMINDER[l].get(tone, _REMINDER[l]['gentle']).format(name=name.split()[0], shop=shop, amount=amount, days=days)
+    return f"{text} {_PAY_LINE[l].format(url=pay_url)}" if pay_url else text
+
+
+def collections_brief(n: int, total: str, report: dict, lang: str = 'en') -> str:
+    l = norm_lang(lang)
+    done = report.get('collected', '₹0')
+    if l == 'hi':
+        head = f'आज {n} ग्राहकों को याद दिलाना है, कुल {total}।' if n else 'आज किसी को याद दिलाने की ज़रूरत नहीं।'
+        return head + (f' पिछले 7 दिनों में याद दिलाने के बाद {done} मिले।' if report.get('paid') else '')
+    if l == 'te':
+        head = f'ఈరోజు {n} మందికి గుర్తు చేయాలి, మొత్తం {total}.' if n else 'ఈరోజు ఎవరికీ గుర్తు చేయాల్సిన అవసరం లేదు.'
+        return head + (f' గత 7 రోజుల్లో గుర్తు చేసిన తర్వాత {done} వచ్చింది.' if report.get('paid') else '')
+    head = f'{n} reminders ready today, {total} to collect.' if n else 'No reminders needed today.'
+    return head + (f' Last 7 days: {done} collected after reminders.' if report.get('paid') else '')
