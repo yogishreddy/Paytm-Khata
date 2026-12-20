@@ -265,32 +265,39 @@ async def voice_sarvam(req:Request,sid:str='default',audio:UploadFile=File(...),
     audio_bytes=await audio.read(MAX_AUDIO_BYTES+1)
     if len(audio_bytes)>MAX_AUDIO_BYTES:
         return JSONResponse({'error':'Audio too large'},status_code=413)
+    t0=time.perf_counter(); timing={}
     try:
         transcript,detected,stt_sec=await sarvam_voice.sarvam_stt(audio_bytes,audio.filename or 'audio.wav',lang)
     except Exception as exc:
         return JSONResponse({'failover':True,'error':f'Sarvam STT unavailable: {type(exc).__name__}'},status_code=503)
     if not transcript:
         return JSONResponse({'transcript':'','result':{'say':i18n_t('didnt_catch',lang)},'usage':dict(stt_seconds=round(stt_sec,2),tts_chars=0,spend_inr=sarvam_voice.calc_spend_inr(stt_sec,0),total_spend_inr=s.spend_inr)})
+    timing['stt']=round((time.perf_counter()-t0)*1000)
     normalized=norm(transcript)
+    t1=time.perf_counter()
     try:
         r=await s.ask(normalized,detected or lang)
         if db.in_transaction: db.commit()
     except Exception:
         if db.in_transaction: db.rollback()
         raise
+    timing['agent']=round((time.perf_counter()-t1)*1000)
     reply=r.get('say','')
     tts_lang=sarvam_voice.detect_tts_lang(reply,detected or lang)
+    t2=time.perf_counter()
     audio_b64=None; tts_chars=0; cached=False
     try:
         audio_b64,tts_chars,cached=await sarvam_voice.sarvam_tts(reply,tts_lang)
     except Exception as exc:
         return JSONResponse({'failover':True,'transcript':transcript,'result':r,'error':f'Sarvam TTS unavailable: {type(exc).__name__}'},status_code=503)
+    timing['tts']=round((time.perf_counter()-t2)*1000)
+    timing['total']=round((time.perf_counter()-t0)*1000)
     spend=sarvam_voice.calc_spend_inr(stt_sec,tts_chars)
     s.stt_seconds=round(s.stt_seconds+stt_sec,2)
     s.tts_chars+=tts_chars
     s.spend_inr=round(s.spend_inr+spend,4)
     with db: save_session(sid,s)
-    return dict(transcript=transcript,normalized=normalized,result=r,audio=audio_b64,audio_mime='audio/mpeg',lang=tts_lang,
+    return dict(transcript=transcript,normalized=normalized,result=r,audio=audio_b64,audio_mime='audio/mpeg',lang=tts_lang,timing_ms=timing,provider=getattr(s,'provider',None),
         usage=dict(stt_seconds=round(stt_sec,2),tts_chars=tts_chars,cached=cached,spend_inr=spend,total_spend_inr=s.spend_inr,total_stt_seconds=s.stt_seconds,total_tts_chars=s.tts_chars))
 
 @app.post('/owner/{sid}')
