@@ -294,6 +294,9 @@ class Session:
             return self.local(q)
         if re.search(REMIND_Q,norm(q)) and not self.pending:
             return self.collections_answer()
+        if re.search(r'\b(correct|fix|change|void|resend)\b',norm(q)):
+            # Changes to saved entries are money: handled by exact rules, never by AI guesses of entry ids.
+            return self.local(q)
         if self.fast_path(q):
             r=self.local(q)
             self.provider='fast'
