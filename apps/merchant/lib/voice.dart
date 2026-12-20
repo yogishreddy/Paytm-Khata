@@ -48,6 +48,22 @@ class VoiceController extends ChangeNotifier {
   String? _wavPath;
   bool _sttReady = false;
 
+  /// Live loudness 0..1 while listening (drives the ring around the mic).
+  double level = 0;
+
+  /// Called when the speaker has gone quiet after talking (tap mode).
+  VoidCallback? onSilence;
+  StreamSubscription<Amplitude>? _amp;
+  Timer? _maxTimer;
+  bool _spoke = false;
+  DateTime _lastLoud = DateTime.now();
+  static const _silenceAfter = Duration(milliseconds: 1300);
+  static const _maxListen = Duration(seconds: 20);
+
+  void _quiet() {
+    if (listening) onSilence?.call();
+  }
+
   /// Call with the server's /health result.
   void configure({required bool serverVoice}) {
     tier = serverVoice && !kIsWeb ? VoiceTier.server : VoiceTier.device;
@@ -78,14 +94,37 @@ class VoiceController extends ChangeNotifier {
         const RecordConfig(encoder: AudioEncoder.wav, sampleRate: 16000, numChannels: 1),
         path: _wavPath!,
       );
+      _spoke = false;
+      _lastLoud = DateTime.now();
+      _amp = _rec.onAmplitudeChanged(const Duration(milliseconds: 100)).listen((a) {
+        // dBFS: about -60 is silence, -10 is loud speech.
+        level = ((a.current + 55) / 45).clamp(0.0, 1.0);
+        final now = DateTime.now();
+        if (a.current > -38) {
+          _spoke = true;
+          _lastLoud = now;
+        } else if (_spoke && now.difference(_lastLoud) > _silenceAfter) {
+          _quiet();
+        }
+        notifyListeners();
+      });
     } else {
-      _sttReady = _sttReady || await _stt.initialize();
+      _sttReady = _sttReady ||
+          await _stt.initialize(onStatus: (s) {
+            if (s == 'done' || s == 'notListening') _quiet();
+          });
       if (!_sttReady) return 'Speech recognition is not available on this phone.';
       await _stt.listen(
         onResult: (r) => _heard = r.recognizedWords,
-        listenOptions: SpeechListenOptions(localeId: _locales[lang], partialResults: true, cancelOnError: true),
+        onSoundLevelChange: (l) {
+          level = ((l + 2) / 12).clamp(0.0, 1.0);
+          notifyListeners();
+        },
+        listenOptions: SpeechListenOptions(
+            localeId: _locales[lang], partialResults: true, cancelOnError: true, pauseFor: const Duration(seconds: 2), listenFor: _maxListen),
       );
     }
+    _maxTimer = Timer(_maxListen, _quiet);
     listening = true;
     notifyListeners();
     return null;
@@ -93,6 +132,10 @@ class VoiceController extends ChangeNotifier {
 
   Future<VoiceTurn> stop(String lang) async {
     listening = false;
+    level = 0;
+    _maxTimer?.cancel();
+    await _amp?.cancel();
+    _amp = null;
     notifyListeners();
     if (tier == VoiceTier.device) {
       await _stt.stop();
@@ -105,7 +148,7 @@ class VoiceController extends ChangeNotifier {
     final file = File(path);
     final bytes = await file.readAsBytes();
     unawaited(file.delete().catchError((_) => file));
-    if (bytes.length < 8000) return VoiceTurn(error: 'Hold the button while you speak.');
+    if (bytes.length < 8000) return VoiceTurn(error: 'tooShort');
     try {
       final r = await api.voice(bytes, lang);
       final audio = r['audio'] as String?;

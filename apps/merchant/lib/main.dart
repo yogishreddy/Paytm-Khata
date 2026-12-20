@@ -179,7 +179,7 @@ class _LoginScreenState extends State<LoginScreen> {
               const SizedBox(height: 24),
               const Center(child: Brand(size: 44)),
               const SizedBox(height: 10),
-              Center(child: Text(t('holdHint'), style: tt.bodySmall?.copyWith(fontSize: 15))),
+              Center(child: Text(t('tapOrHoldHint'), style: tt.bodySmall?.copyWith(fontSize: 15))),
               const SizedBox(height: 40),
               Text(t('passcodeTitle'), style: tt.titleLarge),
               const SizedBox(height: 12),

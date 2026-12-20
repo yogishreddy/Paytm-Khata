@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import 'api.dart';
 import 'strings_app.dart';
@@ -180,18 +181,55 @@ class KhataModel extends ChangeNotifier {
     run('ask', data: {'q': q});
   }
 
+  /// True after a quick tap: keep listening until a second tap or silence.
+  bool tapMode = false;
+  DateTime? _downAt;
+
+  /// Mic pressed. Pressing again while in tap mode finishes the turn.
   Future<void> micDown() async {
+    if (voice.listening && tapMode) return _finish();
+    if (voice.listening || busy) return;
+    _downAt = DateTime.now();
+    tapMode = false;
+    voice.onSilence = () {
+      if (tapMode) _finish();
+    };
     final err = await voice.start(lang);
     if (err != null) notices.add(err);
+    notifyListeners();
   }
 
+  /// Mic released: a short tap switches to tap mode, a hold finishes the turn.
   Future<void> micUp() async {
-    if (!voice.listening) return;
+    if (!voice.listening || tapMode) return;
+    final held = DateTime.now().difference(_downAt ?? DateTime.now());
+    if (held < const Duration(milliseconds: 450)) {
+      tapMode = true;
+      notifyListeners();
+      return;
+    }
+    await _finish();
+  }
+
+  bool _finishing = false;
+  Future<void> _finish() async {
+    if (_finishing || !voice.listening) return;
+    _finishing = true;
+    tapMode = false;
+    try {
+      await _turn();
+    } finally {
+      _finishing = false;
+    }
+  }
+
+  Future<void> _turn() async {
+    unawaited(HapticFeedback.lightImpact());
     answer = t('thinking');
     notifyListeners();
     final turn = await voice.stop(lang);
     if (turn.error != null) {
-      answer = turn.error!;
+      answer = turn.error == 'tooShort' ? t('didntHear') : turn.error!;
       notifyListeners();
       return;
     }
@@ -203,7 +241,7 @@ class KhataModel extends ChangeNotifier {
     } else if (turn.transcript.isNotEmpty) {
       ask(turn.transcript);
     } else {
-      answer = t('holdHint');
+      answer = t('didntHear');
       notifyListeners();
     }
   }
