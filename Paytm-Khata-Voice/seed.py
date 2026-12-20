@@ -68,7 +68,9 @@ def seed(db, reset=False):
                 state='DISPUTED' if i==6 and day==15 else 'UNCONFIRMED' if day<25 and i in (1,5,8) else 'CONFIRMED'
                 l.event('system' if state=='UNCONFIRMED' else 'customer',state,i,eid,'{"their_amount":"₹400"}' if state=='DISPUTED' else '',t+30)
             elif day<84 and (i!=4 or day==42) and (day>10 or i==3):
-                l.insert(i,'payment',n if i in (3,7) else n//2,t,'VERIFIED_BY_PAYMENT',actor='system')
+                # Realistic mix: most pay in full, two pay part, two fall behind.
+                share={1:.75,8:.75,4:.5,9:.5}.get(i,1.0)
+                l.insert(i,'payment',int(n*share),t,'VERIFIED_BY_PAYMENT',actor='system')
     if getattr(db, 'is_postgres', False):
         db.execute("SELECT setval(pg_get_serial_sequence('customers','id'), COALESCE((SELECT MAX(id) FROM customers), 1))")
     db.commit()
