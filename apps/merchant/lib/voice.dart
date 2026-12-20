@@ -56,8 +56,13 @@ class VoiceController extends ChangeNotifier {
 
   /// Stops any reply that is playing (barge-in).
   Future<void> silence() async {
-    await _player.stop();
-    await _tts.stop();
+    // Never let a stuck audio plugin block the next action.
+    try {
+      await _player.stop().timeout(const Duration(milliseconds: 500));
+    } catch (_) {}
+    try {
+      await _tts.stop().timeout(const Duration(milliseconds: 500));
+    } catch (_) {}
     speaking = false;
     notifyListeners();
   }

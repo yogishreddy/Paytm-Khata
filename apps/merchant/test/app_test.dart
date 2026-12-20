@@ -101,6 +101,65 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   });
 
+  testWidgets('credit check says who can get khata, QR requests can be added', (tester) async {
+    final posted = <String>[];
+    final api = KhataApi(client: MockClient((req) async {
+      final p = req.url.path;
+      if (p.endsWith('/auth/status')) return _json({'required': false, 'authenticated': true});
+      if (p.endsWith('/health')) return _json({'ok': true, 'sarvam': false});
+      if (p.contains('/events/')) return http.Response('', 404);
+      if (p.contains('/join-link/')) return _json({'url': 'https://example.test/join/abc'});
+      if (p.contains('/risk/')) {
+        return _json({'advisory': true, 'customers': [
+          {'customer_id': 1, 'name': 'Ramesh Kumar', 'score': 82, 'label': 'Pause new credit', 'room': '₹0',
+           'facts': {'outstanding': '₹900', 'oldest_unpaid_days': 77, 'last_payment_days': 42, 'late_count': 2, 'repaid_pct': 10, 'has_history': true}},
+          {'customer_id': 2, 'name': 'Priya Sharma', 'score': 5, 'label': 'OK', 'room': '₹400',
+           'facts': {'outstanding': '₹150', 'oldest_unpaid_days': 3, 'last_payment_days': 2, 'late_count': 0, 'repaid_pct': 95, 'has_history': true}},
+        ]});
+      }
+      if (p.contains('/owner/')) {
+        posted.add(req.body);
+        return _json({'say': 'Added Mohan Das.', 'created': true});
+      }
+      return _json({..._state, 'join_requests': [
+        {'id': 'r1', 'name': 'Mohan Das', 'phone': '9876501234', 'lang': 'te'},
+      ]});
+    }));
+    tester.view.physicalSize = const Size(1080, 3600);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(KhataApp(api: api));
+    for (var i = 0; i < 15; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.tap(find.text('Credit check'));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Can I give khata?'), findsOneWidget);
+    expect(find.text('Stop credit'), findsOneWidget);
+    expect(find.text('Give khata'), findsOneWidget);
+    expect(find.text('Paid late 2 times (after 30 days)'), findsOneWidget);
+    expect(find.text('Pays back on time'), findsOneWidget);
+    // QR sign-up request shows on Customers with one-tap add
+    await tester.tap(find.text('Customers').last);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Show QR'), findsOneWidget);
+    expect(find.text('Mohan Das'), findsOneWidget);
+    expect(find.text('98••••••34'), findsOneWidget);
+    await tester.tap(find.text('Add to khata'));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(posted.single, contains('"action":"approve_join"'));
+    expect(posted.single, contains('"rid":"r1"'));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 4));
+  });
+
   testWidgets('passcode screen appears when the server requires login', (tester) async {
     final api = KhataApi(client: MockClient((req) async => _json({'required': true, 'authenticated': false})));
     await tester.pumpWidget(KhataApp(api: api));

@@ -45,6 +45,29 @@ class KhataModel extends ChangeNotifier {
   Map<String, dynamic> get balance => (state?['balance'] as Map?)?.cast<String, dynamic>() ?? {};
   List<Map<String, dynamic>> get rows => ((state?['rows'] as List?) ?? []).cast<Map<String, dynamic>>();
   Map<String, dynamic>? get risk => (state?['selected_risk'] as Map?)?.cast<String, dynamic>();
+  List<Map<String, dynamic>> get joinRequests =>
+      ((state?['join_requests'] as List?) ?? []).cast<Map<String, dynamic>>();
+  List<Map<String, dynamic>> riskList = [];
+  String? joinUrl;
+
+  Future<void> loadRisk() async {
+    try {
+      final r = await api.risk();
+      riskList = ((r['customers'] as List?) ?? []).cast<Map<String, dynamic>>();
+      if (!_disposed) notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<String?> loadJoinUrl() async {
+    try {
+      joinUrl ??= (await api.joinLink())['url'] as String?;
+    } catch (_) {}
+    return joinUrl;
+  }
+
+  Future<void> approveJoin(String rid) => run('approve_join', data: {'rid': rid});
+  Future<void> rejectJoin(String rid) => run('reject_join', data: {'rid': rid}, speak: false);
+
   List<Map<String, dynamic>> get history => ((state?['audit'] as List?) ?? []).cast<Map<String, dynamic>>();
 
   Future<void> start() async {
