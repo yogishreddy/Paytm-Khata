@@ -135,6 +135,10 @@ async def admin_seed(req:Request):
     sessions.clear()
     return dict(ok=True,seeded=True)
 
+@app.get('/favicon.ico')
+async def favicon():
+    return FileResponse('web/box.svg',media_type='image/svg+xml',headers={'Cache-Control':'public, max-age=86400'})
+
 @app.get('/sw.js')
 async def sw():
     return FileResponse('web/sw.js',media_type='application/javascript',headers={'Service-Worker-Allowed':'/'})
