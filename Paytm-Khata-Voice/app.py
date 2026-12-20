@@ -259,6 +259,8 @@ async def voice_sarvam(req:Request,sid:str='default',audio:UploadFile=File(...),
     ip=req.client.host if req.client else 'unknown'
     if not _rate_ok(f'sarvam:{ip}',limit=30,window=60):
         return JSONResponse({'failover':True,'error':'Rate limit reached'},status_code=429)
+    # Sarvam wants te-IN style codes; accept the short te/hi/en too.
+    lang={'te':'te-IN','hi':'hi-IN','en':'en-IN'}.get((lang or '').strip().lower(),lang or 'unknown')
     s=owner(sid)
     audio_bytes=await audio.read(MAX_AUDIO_BYTES+1)
     if len(audio_bytes)>MAX_AUDIO_BYTES:

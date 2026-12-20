@@ -75,6 +75,23 @@ class ApiTest(unittest.TestCase):
         r = TestClient(srv.app).post('/api/v1/voice/sarvam/t3', headers=h, files={'audio': ('a.wav', big, 'audio/wav')})
         self.assertEqual(r.status_code, 413)
 
+    def test_short_language_code_sent_to_sarvam_as_full_code(self):
+        import sarvam_voice
+        seen = {}
+        async def fake_stt(audio, name, lang):
+            seen['lang'] = lang
+            return '', lang, 1.0
+        orig = sarvam_voice.sarvam_stt
+        sarvam_voice.sarvam_stt = fake_stt
+        try:
+            h = {'Authorization': 'Bearer ' + self.login()['token']}
+            r = TestClient(srv.app).post('/api/v1/voice/sarvam/t4', headers=h, data={'lang': 'te'},
+                                         files={'audio': ('a.wav', b'0' * 100, 'audio/wav')})
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(seen['lang'], 'te-IN')
+        finally:
+            sarvam_voice.sarvam_stt = orig
+
     def test_openapi_lists_v1_routes(self):
         paths = self.c.get('/openapi.json').json()['paths']
         for p in ('/api/v1/auth/login', '/api/v1/state/{sid}', '/api/v1/owner/{sid}', '/api/v1/link/{token}', '/api/v1/voice/sarvam/{sid}'):
