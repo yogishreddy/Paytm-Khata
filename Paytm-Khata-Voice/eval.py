@@ -176,6 +176,21 @@ async def main():
                    ('प्रिया शर्मा का कितना बाकी है',True),('What does Ramesh owe?',False),('Mohan took 200 on credit',False),
                    ('Who is risky?',False),('Delete Priya Sharma',False),('Add new customer Priya Sharma',False)):
         fp.start(q,'en'); check(f'fast path {want}: {q}',fp.fast_path(q)==want)
+    # Any new name works by voice in all three languages, and a shared surname never picks the wrong customer
+    n_db=connect(':memory:'); seed(n_db); nl=Ledger(n_db)
+    for q,lg in [('Add Mohan Das','en'),('Add a customer named Mohan Das','en'),('नया ग्राहक मोहन दास जोड़ो','hi'),('मोहन दास को नया ग्राहक बनाओ','hi'),
+                 ('కొత్త కస్టమర్ మోహన్ దాస్','te'),('మోహన్ దాస్ ని కొత్త కస్టమర్ గా యాడ్ చేయి','te')]:
+        rn=await Session(nl).ask(q,lang=lg,online=False)
+        check(f'add customer by voice: {q}',rn.get('kind')=='customer' and rn.get('name')=='Mohan Das')
+    for q,lg in [('Mohan Das took 200 on credit','en'),('मोहन दास ने 200 रुपये उधार लिए','hi'),('మోహన్ దాస్ 200 అప్పు తీసుకున్నాడు','te')]:
+        rn=await Session(nl).ask(q,lang=lg,online=False)
+        check(f'new name is not Lakshmi Das: {lg}',rn.get('ask_add_customer')=='Mohan Das')
+    for q,lg in [('సురేష్ గుప్తా 200 చెల్లించాడు','te'),('सुरेश गुप्ता ने 200 चुकाए','hi')]:
+        rn=await Session(nl).ask(q,lang=lg,online=False)
+        check(f'payment words offline: {lg}',rn.get('type')=='payment' and rn.get('pending_id'))
+    with patch('agent.KEY','fake-key'),patch('httpx.AsyncClient.post',side_effect=AssertionError('AI must not be called')):
+        rn=await Session(nl).ask('नया ग्राहक मोहन दास जोड़ो',lang='hi',online=True)
+        check('add customer stays on exact rules',rn.get('name')=='Mohan Das')
     # Corrections never go to the AI, even when it is available
     k_db=connect(':memory:'); seed(k_db); kl=Ledger(k_db); ks=Session(kl)
     await ks.ask('Farah Khan took 400 on credit',lang='en',online=False)
