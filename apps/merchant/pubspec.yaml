@@ -1,0 +1,30 @@
+name: khata_merchant
+description: "A new Flutter project."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.3
+
+dependencies:
+  audioplayers: ^6.8.1
+  flutter:
+    sdk: flutter
+  flutter_secure_storage: ^11.2.0
+  flutter_tts: ^4.2.5
+  http: ^1.7.0
+  material_ui: ^1.1.0
+  path_provider: ^2.1.7
+  record: ^7.2.0
+  share_plus: ^13.3.1
+  speech_to_text: ^7.5.0
+  url_launcher: ^6.3.3
+  uuid: ^4.7.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
