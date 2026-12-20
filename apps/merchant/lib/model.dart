@@ -255,10 +255,34 @@ class KhataModel extends ChangeNotifier {
       busy = false;
       notifyListeners();
       await refresh();
+      // Finished (saved or cancelled, nothing left to review): clear the old conversation.
+      if ((action == 'save' || action == 'cancel') && pending == null) {
+        action == 'cancel' ? clearTalk() : _clearSoon();
+      }
     }
   }
 
+  int _talkId = 0;
+
+  /// Empties the conversation area on the Speak tab.
+  void clearTalk() {
+    _talkId++;
+    heard = '';
+    answer = '';
+    reply = {};
+    notifyListeners();
+  }
+
+  /// Leaves the "done" message up long enough to read, unless a new turn starts.
+  void _clearSoon() {
+    final id = ++_talkId;
+    Future.delayed(const Duration(seconds: 4), () {
+      if (!_disposed && id == _talkId && !busy && pending == null) clearTalk();
+    });
+  }
+
   void show(Map<String, dynamic> r, {bool speak = true}) {
+    _talkId++;
     reply = r;
     if (r['customer_id'] is int) cid = r['customer_id'] as int;
     answer = (r['say'] ?? '').toString();
@@ -269,6 +293,7 @@ class KhataModel extends ChangeNotifier {
   void ask(String q) {
     q = q.trim();
     if (q.isEmpty) return;
+    _talkId++;
     heard = q;
     answer = t('thinking');
     notifyListeners();

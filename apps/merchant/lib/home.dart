@@ -253,6 +253,8 @@ class _SpeakPageState extends State<SpeakPage> {
           Row(children: [
             Expanded(child: Text(m.answer, style: tt.bodyLarge?.copyWith(fontSize: 19, fontWeight: FontWeight.w600))),
             IconButton(icon: const Icon(Icons.volume_up_rounded, color: navy), onPressed: () => m.voice.say(m.answer, m.lang)),
+            if (!m.busy && m.pending == null)
+              IconButton(tooltip: m.t('close'), icon: const Icon(Icons.close_rounded, color: muted), onPressed: m.clearTalk),
           ]),
           if (choices.isNotEmpty || r['duplicate_customer'] != null || r['ask_add_customer'] != null) ...[
             const SizedBox(height: 10),

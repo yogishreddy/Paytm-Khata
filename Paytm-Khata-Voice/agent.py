@@ -43,7 +43,7 @@ def wants_agent(session,q):
     return bool(re.search(ANALYSIS_Q,s))
 def entry_kind(s):
     # Repayment words win; then credit words ("उधार दिए" = gave on credit); then plain "gave" = payment.
-    if re.search(r'\b(paid|payment|chukaya|chukta|wapas|returned|repaid|kattadu)\b|जमा|चुकाया|वापस|చెల్లించి|చెల్లించాడు|చెల్లించింది|కట్టాడు',s): return 'payment'
+    if re.search(r'\b(paid|payment|chukaya|chukta|wapas|returned|repaid|kattadu)\b|जमा|चुकाया|चुकाए|चुकाई|चुका दिए|वापस|చెల్లించి|చెల్లించాడు|చెల్లించింది|కట్టాడు',s): return 'payment'
     if re.search(r'\b(credit|udhar|udhaar|took|teesukunnadu|teesukunnaru|le liya|le gaya|aruvu|appu)\b|उधार|लिया|అప్పు|అరువు|తీసుకున్నాడు|తీసుకుంది',s): return 'credit'
     if re.search(r'\b(cash|diya|de diya|gave|ichadu|ichaadu|ichindi)\b|दिए|दिया|ఇచ్చాడు|ఇచ్చింది',s): return 'payment'
     return 'credit'
@@ -55,11 +55,57 @@ def gemini_client():
     if c is None or c.is_closed:
         c=_CLIENTS[id(loop)]=httpx.AsyncClient(timeout=8,limits=httpx.Limits(max_keepalive_connections=20,keepalive_expiry=120))
     return c
+# Phonetic Hindi/Telugu -> Latin for any name. Both scripts share the same Unicode layout
+# (Telugu = Devanagari + 0x300), so one table serves both.
+_CONS={0x15:'k',0x16:'kh',0x17:'g',0x18:'gh',0x19:'n',0x1A:'ch',0x1B:'chh',0x1C:'j',0x1D:'jh',0x1E:'n',0x1F:'t',0x20:'th',0x21:'d',0x22:'dh',0x23:'n',
+       0x24:'t',0x25:'th',0x26:'d',0x27:'dh',0x28:'n',0x2A:'p',0x2B:'ph',0x2C:'b',0x2D:'bh',0x2E:'m',0x2F:'y',0x30:'r',0x31:'r',0x32:'l',0x33:'l',
+       0x35:'v',0x36:'sh',0x37:'sh',0x38:'s',0x39:'h'}
+_VOW={0x05:'a',0x06:'aa',0x07:'i',0x08:'ee',0x09:'u',0x0A:'oo',0x0B:'ri',0x0E:'e',0x0F:'e',0x10:'ai',0x12:'o',0x13:'o',0x14:'au'}
+_MATRA={0x3E:'a',0x3F:'i',0x40:'i',0x41:'u',0x42:'u',0x43:'ri',0x46:'e',0x47:'e',0x48:'ai',0x4A:'o',0x4B:'o',0x4C:'au'}
+def translit(text):
+    out=[]
+    for word in (text or '').split():
+        w=''; i=0; cs=[ord(ch) for ch in word]
+        while i<len(cs):
+            c=cs[i]; base=0x900 if 0x900<=c<0x980 else 0xC00 if 0xC00<=c<0xC80 else None
+            if base is None: w+=chr(c); i+=1; continue
+            o=c-base; nxt=cs[i+1]-base if i+1<len(cs) and base<=cs[i+1]<base+0x80 else None
+            if nxt==0x3C: nxt=cs[i+2]-base if i+2<len(cs) and base<=cs[i+2]<base+0x80 else None  # nukta
+            if o in _CONS:
+                w+={0x21:'r',0x22:'rh',0x2B:'f',0x1C:'z'}.get(o,_CONS[o]) if i+1<len(cs) and cs[i+1]-base==0x3C else _CONS[o]
+                last=nxt is None
+                if nxt not in _MATRA and nxt!=0x4D and not (last and base==0x900): w+='a'
+            elif o in _VOW: w+=_VOW[o]
+            elif o in _MATRA: w+=_MATRA[o]
+            elif o in (0x01,0x02): w+='n'
+            i+=1
+        out.append(w)
+    return ' '.join(out)
 def latin_name(name):
     # Names may arrive in Telugu or Hindi script (from speech or Gemini); customers are stored in Latin.
     s=(name or '').lower().strip()
     for a,b in _TRANSLIT.items(): s=s.replace(a,b)
+    s=translit(s)
     return re.sub(r'\s+',' ',s).strip()
+ADD_CUSTOMER=(r'\b(add|create|new)\s+(?:a\s+)?(?:new\s+)?customer\b|\b(?:add|create)\s+[a-z]+(?:\s+[a-z]+)?\s+as\s+(?:a\s+)?(?:new\s+)?customer\b'
+    r'|\badd\s+[a-z]+(?:\s+[a-z]+)?\s+(?:phone|mobile|number)\b'
+    r'|(?:नया|नए|नई)\s*(?:ग्राहक|कस्टमर|खाता)|(?:ग्राहक|कस्टमर)\s*(?:जोड़|जोड|बना|ऐड|add)'
+    r'|కొత్త\s*(?:కస్టమర్|ఖాతాదారు|ఖాతా)|(?:కస్టమర్|ఖాతాదారు)\s*(?:గా\s*)?(?:యాడ్|చేర్చ|add)')
+_ADD_WORDS=set("""add create new customer named name called phone mobile number no hindi telugu english with as a an the and agree consent please naya grahak karo
+नया नए नई ग्राहक कस्टमर खाता जोड़ो जोड़ें जोड़ जोडो जोड़िए बनाओ बनाएं बनाइए बना ऐड करो करें कर दो को का के की नाम से फ़ोन फोन नंबर मोबाइल हिंदी तेलुगु इंग्लिश में
+కొత్త కస్టమర్ ఖాతాదారు ఖాతా యాడ్ చేయి చేయండి చెయ్యి చేర్చు చేర్చండి గా ని ను పేరు ఒక ఫోన్ నంబర్ మొబైల్ తెలుగు హిందీ ఇంగ్లీష్ కస్టమర్గా""".split())
+_ENTRY_WORDS=set('took credit paid payment cash udhar udhaar gave on for rs rupees inr today and a the to from ne ka ki ko what does owe how much is of balance'.split())
+_PARTICLES=_ENTRY_WORDS|set('ने को का की के से రూ ని కు కి గారు जी'.split())
+def unknown_name(q):
+    # The name a speaker put before the amount: "Mohan Das took 200", "मोहन दास ने 200…", "మోహన్ దాస్ 200…".
+    head=re.split(r'\d|₹',norm(q),maxsplit=1)[0]
+    words=[w for w in re.sub(r'[.,!?।:;]',' ',head).split() if w not in _PARTICLES]
+    return [w.capitalize() for w in latin_name(' '.join(words)).split() if re.fullmatch(r'[a-z]+',w)][:3]
+def customer_name_from(q):
+    s=re.sub(r'(?<=\d)\s+(?=\d)','',q.lower())
+    s=re.sub(r'[.,!?।:;"()\-]',' ',re.sub(r'(?:\+91)?[6-9]\d{9}',' ',s))
+    words=[w for w in s.split() if w not in _ADD_WORDS and not re.search(r'\d',w)]
+    return ' '.join(w.capitalize() for w in latin_name(' '.join(words)).split() if re.fullmatch(r'[a-z]+',w))
 def extract_number_words(s):
     total=cur=0; found=False
     for w in s.split():
@@ -210,6 +256,11 @@ class Session:
         self.provider='fast'
         return dict(say=say,collections=True,count=len(p['plan']),total=p['total'])
 
+    def wants_new_customer(self,q):
+        s=norm(q)
+        if re.search(ADD_CUSTOMER,s): return True
+        # "Add Mohan Das": a bare add with a name only (no amount) means a new customer.
+        return bool(re.fullmatch(r'(?:please\s+)?add\s+[a-z]+(?:\s+[a-z]+)?',s))
     def local(self,q):
         s=norm(q)
         if re.search(REMIND_Q,s) and not self.pending: return self.collections_answer()
@@ -228,14 +279,13 @@ class Session:
         if s in ('no','cancel','नहीं','వద్దు'):
             self.pending=None;self.choices=[];self.pending_entry_request=None;self.pending_new_customer=None;self.duplicate_candidate=None;self.pending_customer_args=None
             return dict(say=i18n_t('cancelled',self.lang))
-        if re.search(r'\b(add|create|new)\s+(?:new\s+)?customer\b|\badd\s+[a-z]+(?:\s+[a-z]+)?\s+(?:phone|mobile|number)\b',s):
+        if self.wants_new_customer(q):
             self.choices=[]; self.duplicate_candidate=None
-            pm=re.search(r'(?:\+91)?([6-9]\d{9})',s.replace(' ',''))
+            pm=re.search(r'(?:\+91)?([6-9]\d{9})',norm(q).replace(' ',''))
             phone=pm.group(0) if pm else None
-            lang='hi' if 'hindi' in s else 'te' if 'telugu' in s else 'en' if 'english' in s else self.lang
-            cleaned=re.sub(r'(?:\+91)?[6-9]\d{9}',' ',s)
-            cleaned=re.sub(r'\b(add|create|new|customer|phone|mobile|number|no|hindi|telugu|english|with|as|a|the|and|agree|consent)\b',' ',cleaned)
-            cname=' '.join(w.capitalize() for w in re.findall(r'[a-z]+',cleaned))
+            lang='hi' if re.search('hindi|हिंदी|హిందీ',s) else 'te' if re.search('telugu|तेलुगु|తెలుగు',s) else 'en' if re.search('english|इंग्लिश|ఇంగ్లీష్',s) else self.lang
+            cname=customer_name_from(q)
+            if not cname: return dict(say={'hi':'नए ग्राहक का नाम क्या है?','te':'కొత్త కస్టమర్ పేరు ఏమిటి?'}.get(self.lang,"What is the new customer's name?"))
             self.pending_customer_args=dict(phone=phone,language=lang)
             return self.call('propose_customer',dict(name=cname,phone=phone,language=lang))
         if re.search(r'\b(risk|risky|watch|cautious|careful|avoid|trust|slowest)\b|जोखिम|రిస్క్',s):
@@ -250,7 +300,12 @@ class Session:
         words=re.findall('[a-z]+',s)
         name=next((n for n in names if re.search(r'\b'+re.escape(n)+r'\b',s)),None)
         if not name: name=next((a+' '+b for a,b in zip(words,words[1:]) if any(n.startswith(a+' ') and SequenceMatcher(None,b,n.split()[-1]).ratio()>.78 for n in names)),None)
-        if not name: name=next((w for w in words if any(w in n.split() for n in names)),None)
+        if not name:
+            toks=s.split()
+            def surname_alone(w):  # "das" counts only if no other name word comes right before it ("Mohan Das" is someone new)
+                i=toks.index(w) if w in toks else 0
+                return not (i and toks[i-1] not in _PARTICLES)
+            name=next((w for w in words if any(w==n.split()[0] or (w in n.split() and surname_alone(w)) for n in names)),None)
         if not name: name=next((w for w in words if len(w)>3 and any(SequenceMatcher(None,w,n.split()[0]).ratio()>.78 for n in names)),None)
         if name:
             before=self.before if self.choices and len(words)<=2 else ''
@@ -264,7 +319,7 @@ class Session:
             kind,amt=self._entry_intent(s)
             if kind:
                 stopwords={'took','credit','paid','payment','cash','udhar','udhaar','gave','on','for','rs','rupees','inr','today','and','a','the','to','from','ne','ka','ki','ko'}
-                cwords=[w.capitalize() for w in words if w not in stopwords]
+                cwords=unknown_name(q) or [w.capitalize() for w in words if w not in stopwords]
                 if cwords:
                     unknown=' '.join(cwords[:2])
                     self.pending_entry_request=dict(name=unknown,type=kind,amount=amt)
@@ -281,7 +336,7 @@ class Session:
             return self.call('resolve_dispute',dict(entry_id=eid,action='correct_amount',new_amount=amount))
         if 'status' in s or 'confirmed' in s: return self.call('get_confirmation_status',dict(customer_id=cid))
         if amount and re.search('can |headroom|more|another',s): return self.call('credit_headroom',dict(customer_id=cid,extra_amount=amount))
-        if 'settle' in s or amount and re.search('took|credit|paid|payment|cash|udhar|udhaar|gave|aruvu|appu|teesukunnadu|teesukunnaru|le liya|le gaya|diya|de diya|chukaya|wapas|ichadu|ichaadu|ichindi|kattadu|उधार|लिया|दिया|चुकाया|वापस|అప్పు|అరువు|తీసుకున్నాడు|చెల్లించి|ఇచ్చాడు|కట్టాడు|दिए|जमा',s):
+        if 'settle' in s or amount and re.search('చెల్లించ|చెల్లింపు|ఇచ్చాడు|ఇచ్చింది|అప్పు|बाकी चुका|चुकाए|चुकाया|चुकाई|जमा|took|credit|paid|payment|cash|udhar|udhaar|gave|aruvu|appu|teesukunnadu|teesukunnaru|le liya|le gaya|diya|de diya|chukaya|wapas|ichadu|ichaadu|ichindi|kattadu|उधार|लिया|दिया|चुकाया|वापस|అప్పు|అరువు|తీసుకున్నాడు|చెల్లించి|ఇచ్చాడు|కట్టాడు|दिए|जमा',s):
             kind='settle' if 'settle' in s else entry_kind(s)
             return self.call('propose_entry',dict(customer_id=cid,type=kind,amount=amount))
         return self.call('get_balance',dict(customer_id=cid))
@@ -294,6 +349,8 @@ class Session:
             return self.local(q)
         if re.search(REMIND_Q,norm(q)) and not self.pending:
             return self.collections_answer()
+        if self.wants_new_customer(q) and not self.pending:
+            return self.local(q)
         if re.search(r'\b(correct|fix|change|void|resend)\b',norm(q)):
             # Changes to saved entries are money: handled by exact rules, never by AI guesses of entry ids.
             return self.local(q)
