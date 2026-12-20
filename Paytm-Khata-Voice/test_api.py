@@ -151,6 +151,15 @@ class ApiTest(unittest.TestCase):
         scores = [c['score'] for c in r['customers']]
         self.assertEqual(scores, sorted(scores, reverse=True))
 
+    def test_postgres_row_unpacks_values_like_sqlite(self):
+        from db_compat import DictRow
+        row = DictRow({'name': 'Sri Lakshmi Stores', 'cash': 1})
+        shop, cash = row
+        self.assertEqual((shop, cash), ('Sri Lakshmi Stores', 1))
+        self.assertEqual((row[0], row['name']), ('Sri Lakshmi Stores', 'Sri Lakshmi Stores'))
+        self.assertEqual(dict(row), {'name': 'Sri Lakshmi Stores', 'cash': 1})
+        self.assertEqual(list(row.keys()), ['name', 'cash'])
+
     def test_postgres_sql_escapes_literal_percent(self):
         from db_compat import prepare_sql
         q = "SELECT * FROM t WHERE (?='' OR name LIKE '%'||?||'%')"

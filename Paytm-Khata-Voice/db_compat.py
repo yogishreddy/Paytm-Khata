@@ -55,6 +55,13 @@ class DictRow(dict):
             return self._vals[key]
         return super().__getitem__(key)
 
+    def __iter__(self):
+        # Like sqlite3.Row: unpacking gives values (shop, cash = row), not column names.
+        return iter(self._vals)
+
+    def __len__(self):
+        return len(self._vals)
+
 
 class PgCursor:
     def __init__(self, rows: list[DictRow] | None = None, lastrowid: int | None = None):

@@ -151,6 +151,13 @@ async def main():
                    ('Ravi took 350 on credit','credit'),('Anita paid 150','payment'),('Ramesh gave 200','payment'),
                    ('రవి 350 అప్పు తీసుకున్నాడు','credit'),('లక్ష్మి 200 చెల్లించింది','payment'),('ప్రియ 300 ఇచ్చాడు','payment'),('प्रिया ने 250 उधार लिया','credit')):
         check(f'entry kind {want}: {q}',session._entry_intent(norm(q))[0]==want)
+    # The saved draft (not just the intent) must have the right type
+    for q,lg,want in (('सुरेश गुप्ता को 500 रुपये उधार दिए','hi','credit'),('सुरेश गुप्ता ने 500 रुपये दिए','hi','payment'),
+                      ('రవి తేజ 350 అప్పు తీసుకున్నాడు','te','credit'),('ప్రియా శర్మ 200 చెల్లించింది','te','payment'),
+                      ('Ravi Teja took 350 on credit','en','credit'),('Priya Sharma paid 200','en','payment')):
+        d_db=connect(':memory:'); seed(d_db); d=Session(Ledger(d_db))
+        r=await d.ask(q,lang=lg,online=False)
+        check(f'draft type {want}: {q}',(d.pending or {}).get('type')==want)
     # Fast path: clear requests skip the AI; unclear ones do not
     fp_db=connect(':memory:'); seed(fp_db); fp=Session(Ledger(fp_db))
     for q,want in (('What does Priya Sharma owe?',True),('Ravi Teja took 350 on credit',True),('రవి తేజ 350 రూపాయలు అప్పు తీసుకున్నాడు',True),
