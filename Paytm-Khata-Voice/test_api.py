@@ -151,6 +151,69 @@ class ApiTest(unittest.TestCase):
         scores = [c['score'] for c in r['customers']]
         self.assertEqual(scores, sorted(scores, reverse=True))
 
+    def test_collections_agent_plans_and_respects_rules(self):
+        h = {'Authorization': 'Bearer ' + self.login()['token']}
+        c = TestClient(srv.app)
+        self.assertEqual(c.get('/api/v1/collections/c1').status_code, 401)
+        r = c.get('/api/v1/collections/c1?lang=te', headers=h).json()
+        self.assertTrue(r['plan'], r)
+        self.assertIn('గుర్తు', r['say'])
+        top = r['plan'][0]
+        for k in ('name', 'due', 'tone', 'message', 'wa_url', 'lang'):
+            self.assertIn(k, top)
+        self.assertNotIn('phone', top)                       # number only inside the WhatsApp link
+        self.assertTrue(top['wa_url'].startswith('https://wa.me/91'))
+        self.assertIn(top['due'], top['message'])
+        prios = [x['priority'] for x in r['plan']]
+        self.assertEqual(prios, sorted(prios, reverse=True))
+        # Customers without consent are never in the plan
+        no_consent = {x['name'] for x in r['skipped'] if x['why'] == 'no_consent'}
+        self.assertFalse(no_consent & {x['name'] for x in r['plan']})
+        # No UPI ID configured -> no made-up pay link
+        self.assertFalse(r['upi'])
+        self.assertNotIn('upi://', top['message'])
+        # Sending is recorded; a second reminder within 3 days is refused and the customer drops out of the plan
+        ok = c.post('/api/v1/owner/c1', headers=h, json={'action': 'reminder_sent', 'cid': top['customer_id'], 'tone': top['tone']})
+        self.assertEqual(ok.status_code, 200, ok.text)
+        again = c.post('/api/v1/owner/c1', headers=h, json={'action': 'reminder_sent', 'cid': top['customer_id'], 'tone': top['tone']})
+        self.assertEqual(again.status_code, 400)
+        r2 = c.get('/api/v1/collections/c1', headers=h).json()
+        self.assertNotIn(top['customer_id'], [x['customer_id'] for x in r2['plan']])
+        self.assertIn(top['customer_id'], [x['customer_id'] for x in r2['skipped'] if x['why'] == 'recent'])
+        self.assertGreaterEqual(r2['report']['reminded'], r['report']['reminded'] + 1)
+
+    def test_collections_agent_learns_and_measures(self):
+        import time as _t
+        from ledger import Ledger, DAY
+        l = Ledger(srv.db)
+        p = l.collections_plan()['plan']
+        cid = next(x['customer_id'] for x in p if x['tone'] != 'firm') if any(x['tone'] != 'firm' for x in p) else None
+        now = _t.time()
+        if cid:
+            with srv.db:
+                l.record_reminder(cid, 'gentle', now=now - 8 * DAY)
+                l.record_reminder(cid, 'gentle', now=now - 4 * DAY)
+            again = next(x for x in l.collections_plan(now=now)['plan'] if x['customer_id'] == cid)
+            self.assertEqual((again['ignored'], again['tone']), (2, 'firm'))   # ignored twice -> firmer
+        # A payment after a reminder counts as collected
+        some = l.collections_plan(now=now)['plan'][0]['customer_id']
+        with srv.db:
+            l.record_reminder(some, 'gentle', now=now - 2 * DAY)
+            l.insert(some, 'payment', 20000, now - DAY, 'CONFIRMED', actor='system')
+        rep = l.collections_report(now=now)
+        self.assertGreaterEqual(rep['paid'], 1)
+        self.assertNotEqual(rep['collected'], '₹0')
+
+    def test_upi_link_only_when_configured(self):
+        os.environ['UPI_VPA'] = 'shop@demo'
+        try:
+            url = srv.upi_link('Sri Lakshmi Stores', 35000)
+            self.assertTrue(url.startswith('upi://pay?pa=shop%40demo'))
+            self.assertIn('am=350.00', url)
+        finally:
+            os.environ.pop('UPI_VPA')
+        self.assertIsNone(srv.upi_link('Sri Lakshmi Stores', 35000))
+
     def test_postgres_row_unpacks_values_like_sqlite(self):
         from db_compat import DictRow
         row = DictRow({'name': 'Sri Lakshmi Stores', 'cash': 1})
