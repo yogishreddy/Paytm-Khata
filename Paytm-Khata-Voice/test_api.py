@@ -92,6 +92,12 @@ class ApiTest(unittest.TestCase):
         finally:
             sarvam_voice.sarvam_stt = orig
 
+    def test_postgres_sql_escapes_literal_percent(self):
+        from db_compat import prepare_sql
+        q = "SELECT * FROM t WHERE (?='' OR name LIKE '%'||?||'%')"
+        self.assertEqual(prepare_sql(q, True), "SELECT * FROM t WHERE (%s='' OR name LIKE '%%'||%s||'%%')")
+        self.assertEqual(prepare_sql("SELECT '50%'", False), "SELECT '50%'")
+
     def test_openapi_lists_v1_routes(self):
         paths = self.c.get('/openapi.json').json()['paths']
         for p in ('/api/v1/auth/login', '/api/v1/state/{sid}', '/api/v1/owner/{sid}', '/api/v1/link/{token}', '/api/v1/voice/sarvam/{sid}'):
