@@ -101,6 +101,65 @@ def unknown_name(q):
     head=re.split(r'\d|₹',norm(q),maxsplit=1)[0]
     words=[w for w in re.sub(r'[.,!?।:;]',' ',head).split() if w not in _PARTICLES]
     return [w.capitalize() for w in latin_name(' '.join(words)).split() if re.fullmatch(r'[a-z]+',w)][:3]
+# ---------- Guided new-customer flow: the agent asks one thing at a time ----------
+_DIGIT_WORDS={}
+for d,ws in enumerate(["zero oh o shunya shoonya sunna sunnaa जीरो ज़ीरो शून्य सुन्ना సున్నా జీరో",
+    "one ek okati okkati एक ఒకటి ఒకటీ వన్","two do rendu दो రెండు టూ","three teen moodu mudu तीन మూడు త్రీ",
+    "four four char chaar nalugu naalugu चार नालुगु నాలుగు ఫోర్","five paanch panch aidu ayidu पांच पाँच ఐదు అయిదు ఫైవ్",
+    "six chhe chhah che aaru छह छः छे ఆరు సిక్స్","seven saat edu yedu सात ఏడు సెవెన్","eight aath enimidi आठ ఎనిమిది ఎయిట్",
+    "nine nau tommidi thommidi नौ తొమ్మిది నైన్"]):
+    for w in ws.split(): _DIGIT_WORDS[w]=str(d)
+_TENS={'twenty':2,'thirty':3,'forty':4,'fifty':5,'sixty':6,'seventy':7,'eighty':8,'ninety':9}
+_REPEAT={'double':2,'triple':3,'डबल':2,'ट्रिपल':3,'డబుల్':2,'ట్రిపుల్':3}
+def spoken_digits(q):
+    """Digits from how people actually say a phone number: '98765 43210', 'nine eight seven…',
+    'double five', 'ninety eight', 'नौ आठ सात…', 'తొమ్మిది ఎనిమిది…'."""
+    out=''; rep=1
+    toks=re.findall(r'\d+|\S+',re.sub(r'[^\w\s\u0900-\u097f\u0c00-\u0c7f]',' ',norm(q)))
+    i=0
+    while i<len(toks):
+        w=toks[i]
+        if w in _REPEAT: rep=_REPEAT[w]; i+=1; continue
+        if w.isdigit(): out+=w*rep if len(w)==1 else w; rep=1
+        elif w in _TENS:
+            nxt=toks[i+1] if i+1<len(toks) else ''
+            unit=_DIGIT_WORDS.get(nxt)
+            out+=str(_TENS[w])+(unit if unit and unit!='0' else '0'); rep=1
+            if unit and unit!='0': i+=1
+        elif w in _DIGIT_WORDS: out+=_DIGIT_WORDS[w]*rep; rep=1
+        i+=1
+    return out
+def clean_phone(d):
+    if len(d)==12 and d.startswith('91'): d=d[2:]
+    if len(d)==11 and d.startswith('0'): d=d[1:]
+    return d
+_GUIDE={
+ 'ask_name':{'en':"Let's add a new customer. Say their name.",'hi':'नया ग्राहक जोड़ते हैं। उनका नाम बोलिए।','te':'కొత్త కస్టమర్‌ను జోడిద్దాం. వారి పేరు చెప్పండి.'},
+ 'name_again':{'en':"I didn't catch the name. Please say it again.",'hi':'नाम समझ नहीं आया। फिर से बोलिए।','te':'పేరు అర్థం కాలేదు. మళ్లీ చెప్పండి.'},
+ 'exists':{'en':"{name} is already in your khata. Say 'new' if this is a different person, or say another name.",
+           'hi':"{name} पहले से आपके खाते में हैं। कोई दूसरा व्यक्ति है तो 'नया' बोलिए, या दूसरा नाम बोलिए।",
+           'te':"{name} ఇప్పటికే మీ ఖాతాలో ఉన్నారు. వేరే వ్యక్తి అయితే 'కొత్త' అని చెప్పండి, లేదా వేరే పేరు చెప్పండి."},
+ 'ask_phone':{'en':'{name}. Now say their mobile number. You can say it slowly, in parts. No number? Say "no phone".',
+              'hi':'{name}। अब उनका मोबाइल नंबर बोलिए। धीरे-धीरे, टुकड़ों में भी बोल सकते हैं। नंबर नहीं है तो "नंबर नहीं" बोलिए।',
+              'te':'{name}. ఇప్పుడు వారి మొబైల్ నంబర్ చెప్పండి. నెమ్మదిగా, ముక్కలుగా కూడా చెప్పొచ్చు. నంబర్ లేకపోతే "నంబర్ లేదు" అనండి.'},
+ 'more':{'en':'Got {spaced}. {n} more digits, go on.','hi':'{spaced} मिला। {n} अंक और बोलिए।','te':'{spaced} వచ్చింది. ఇంకా {n} అంకెలు చెప్పండి.'},
+ 'bad_phone':{'en':"That doesn't look like a mobile number. Please say the 10 digits again.",'hi':'यह मोबाइल नंबर नहीं लगता। 10 अंक फिर से बोलिए।','te':'ఇది మొబైల్ నంబర్ లా లేదు. 10 అంకెలు మళ్లీ చెప్పండి.'},
+ 'check_phone':{'en':'I heard {spaced}. Is that right?','hi':'मैंने सुना {spaced}। सही है?','te':'నేను విన్నది {spaced}. సరేనా?'},
+ 'phone_again':{'en':'OK, say the number again.','hi':'ठीक है, नंबर फिर से बोलिए।','te':'సరే, నంబర్ మళ్లీ చెప్పండి.'},
+ 'ask_consent':{'en':'Now ask {first}: can we send khata updates on WhatsApp? Say yes or no.',
+                'hi':'अब {first} से पूछिए: क्या WhatsApp पर खाते के मैसेज भेजें? हाँ या ना बोलिए।',
+                'te':'ఇప్పుడు {first} ని అడగండి: WhatsApp లో ఖాతా మెసేజ్‌లు పంపొచ్చా? అవును లేదా వద్దు చెప్పండి.'},
+ 'ready':{'en':'{name}, {phone}. WhatsApp updates: {ok}. Check and tap Save.','hi':'{name}, {phone}। WhatsApp मैसेज: {ok}। देखकर सेव दबाइए।',
+          'te':'{name}, {phone}. WhatsApp మెసేజ్‌లు: {ok}. చూసి సేవ్ నొక్కండి.'},
+ 'no_phone':{'en':'no phone','hi':'फोन नहीं','te':'ఫోన్ లేదు'},
+ 'yes':{'en':'yes','hi':'हाँ','te':'అవును'},'no':{'en':'no','hi':'नहीं','te':'వద్దు'},
+}
+def guide_msg(k,lang,**kw): return _GUIDE[k].get(lang,_GUIDE[k]['en']).format(**kw)
+GUIDE_YES=r'^(yes|yeah|yep|ok|okay|right|correct|haan|han|ha|sahi|theek|avunu|sare|sari|హా|हाँ|हां|हा|जी|हाँ जी|सही|ठीक|ठीक है|అవును|సరే|సరి|కరెక్ట్|ఓకే|ओके)(?=[\s,.!?।]|$)'
+GUIDE_NO=r'^(no|nope|wrong|nahi|nahin|galat|vaddu|kaadu|kadu|ledu|नहीं|नही|ना|गलत|వద్దు|కాదు|లేదు|తప్పు)(?=[\s,.!?।]|$)'
+NO_PHONE=r'no (phone|number|mobile)|skip|later|नंबर नहीं|फोन नहीं|नहीं है|बाद में|नंबर नही|నంబర్ లేదు|ఫోన్ లేదు|లేదు|తర్వాత'
+GUIDE_CANCEL=r'^(cancel|stop|रद्द|रहने दो|बंद करो|cancel करो|ఆపు|ఆపండి|రద్దు|cancel చేయి)(?=[\s,.!?।]|$)'
+def spaced(d): return ' '.join(d[:5])+', '+' '.join(d[5:]) if len(d)==10 else ' '.join(d)
 def customer_name_from(q):
     s=re.sub(r'(?<=\d)\s+(?=\d)','',q.lower())
     s=re.sub(r'[.,!?।:;"()\-]',' ',re.sub(r'(?:\+91)?[6-9]\d{9}',' ',s))
@@ -161,6 +220,7 @@ class Session:
     def __init__(self,l):
         self.l=l; self.pending=None; self.cid=None; self.choices=[]; self.before=''; self.lang='en'; self.turn=''
         self.pending_entry_request=None; self.pending_new_customer=None; self.duplicate_candidate=None; self.pending_customer_args=None
+        self.onboard=None
         self.stt_seconds=0.0; self.tts_chars=0; self.spend_inr=0.0
     def start(self,q,lang='en'):
         self.turn=norm(q)
@@ -181,7 +241,7 @@ class Session:
             elif k=='confirm_customer':
                 if not self.allowed or self.pending!=self.allowed or self.pending.get('kind')!='customer' or (self.turn and not re.fullmatch(YES,self.turn)):
                     return dict(say=i18n_t('review_customer',self.lang))
-                r=l.confirm_customer(a['pending_id'],self.pending)
+                r=l.confirm_customer(a['pending_id'],self.pending,agree=bool(self.pending.get('agree')))
                 self.pending=None; self.cid=r['customer_id']; self.choices=[]; self.duplicate_candidate=None
                 if self.pending_entry_request:
                     req=self.pending_entry_request; self.pending_entry_request=None
@@ -256,6 +316,74 @@ class Session:
         self.provider='fast'
         return dict(say=say,collections=True,count=len(p['plan']),total=p['total'])
 
+    def guide_reply(self,say,step,**extra):
+        g=self.onboard or {}
+        steps={'name':1,'phone':2,'phone_check':2,'consent':3,'review':3}
+        return dict(say=say,guide=dict(step=step,step_no=steps.get(step,1),total=3,name=g.get('name') or extra.get('name'),
+                    phone=g.get('phone'),digits=g.get('digits','')),**extra)
+    def start_guide(self,name=None):
+        self.choices=[]; self.duplicate_candidate=None; self.pending=None
+        self.onboard=dict(step='name',lang=self.lang,name=None,digits='',phone=None,force=False)
+        if name: return self.guided_name(name)
+        return self.guide_reply(guide_msg('ask_name',self.lang),'name')
+    def guided_name(self,name,force=False):
+        g=self.onboard; lang=g['lang']
+        if not force:
+            found=self.l.find_customer(name)
+            if 'id' in found or found.get('choices'):
+                g['dup']=name
+                return self.guide_reply(guide_msg('exists',lang,name=found.get('name') or name),'name',choices=found.get('choices') or [found])
+        g.update(name=name,step='phone',force=force,dup=None)
+        return self.guide_reply(guide_msg('ask_phone',lang,name=name),'phone')
+    def guided(self,q):
+        """One answer per turn: name, then phone (any spoken form, can come in parts), then WhatsApp consent."""
+        g=self.onboard; lang=g['lang']; s=norm(q)
+        if re.search(GUIDE_CANCEL,s):
+            self.onboard=None; self.pending_entry_request=None
+            return dict(say=i18n_t('cancelled',lang),guide=dict(step='cancelled'))
+        if g['step']=='name':
+            if g.get('dup') and re.search(r'\b(new|naya|nayi|kotha|kottha)\b|नया|नई|కొత్త|వేరే',s):
+                return self.guided_name(g['dup'],force=True)
+            name=customer_name_from(q)
+            if not name or len(name)<2: return self.guide_reply(guide_msg('name_again',lang),'name')
+            return self.guided_name(name)
+        if g['step'] in ('phone','phone_check'):
+            got=spoken_digits(q)
+            if g['step']=='phone_check' and not got:
+                if re.search(GUIDE_YES,s):
+                    g['step']='consent'
+                    return self.guide_reply(guide_msg('ask_consent',lang,first=g['name'].split()[0]),'consent')
+                if re.search(GUIDE_NO,s):
+                    g.update(step='phone',digits='',phone=None)
+                    return self.guide_reply(guide_msg('phone_again',lang),'phone')
+                return self.guide_reply(guide_msg('check_phone',lang,spaced=spaced(g['phone'])),'phone_check')
+            if not got:
+                if re.search(NO_PHONE,s): return self.guided_finish(None,False)
+                return self.guide_reply(guide_msg('ask_phone',lang,name=g['name']),'phone')
+            if g['step']=='phone_check': g['digits']=''
+            whole=clean_phone(got)
+            digits=whole if len(whole)==10 else clean_phone(g.get('digits','')+got)
+            if len(digits)<10:
+                g.update(step='phone',digits=digits)
+                return self.guide_reply(guide_msg('more',lang,spaced=' '.join(digits),n=10-len(digits)),'phone')
+            if not re.fullmatch(r'[6-9]\d{9}',digits):
+                g.update(step='phone',digits='')
+                return self.guide_reply(guide_msg('bad_phone',lang),'phone')
+            g.update(step='phone_check',digits=digits,phone=digits)
+            return self.guide_reply(guide_msg('check_phone',lang,spaced=spaced(digits)),'phone_check')
+        if g['step']=='consent':
+            if re.search(GUIDE_YES,s): return self.guided_finish(g['phone'],True)
+            if re.search(GUIDE_NO,s): return self.guided_finish(g['phone'],False)
+            return self.guide_reply(guide_msg('ask_consent',lang,first=g['name'].split()[0]),'consent')
+        self.onboard=None
+        return dict(say=i18n_t('cancelled',lang))
+    def guided_finish(self,phone,agree):
+        g=self.onboard; lang=g['lang']
+        r=self.l.propose_customer(g['name'],phone,lang,force_new=True)
+        r['agree']=bool(agree and phone)
+        self.pending=r; self.onboard=None
+        say=guide_msg('ready',lang,name=g['name'],phone=spaced(phone) if phone else guide_msg('no_phone',lang),ok=guide_msg('yes' if r['agree'] else 'no',lang))
+        return dict(r,say=say,guide=dict(step='review',step_no=3,total=3,name=g['name'],phone=phone,digits=phone or ''))
     def wants_new_customer(self,q):
         s=norm(q)
         if re.search(ADD_CUSTOMER,s): return True
@@ -268,7 +396,8 @@ class Session:
         if re.search(BLOCK,s) or re.search(OFF_TOPIC,s): return self.call('log_blocked_action',dict(reason=q))
         if self.pending_new_customer and (re.fullmatch(YES,s) or re.search(r'\b(add|yes|create)\b',s)):
             name=self.pending_new_customer; self.pending_new_customer=None
-            return self.call('propose_customer',dict(name=name,language=self.lang))
+            self.onboard=dict(step='phone',lang=self.lang,name=name,digits='',phone=None,force=True)
+            return self.guide_reply(guide_msg('ask_phone',self.lang,name=name),'phone')
         if self.duplicate_candidate and re.search(r'\b(new|add new|create)\b',s):
             name=self.duplicate_candidate; args=self.pending_customer_args or {}; self.pending_customer_args=None
             return self.call('propose_customer',dict(name=name,phone=args.get('phone'),language=args.get('language',self.lang)))
@@ -285,7 +414,8 @@ class Session:
             phone=pm.group(0) if pm else None
             lang='hi' if re.search('hindi|हिंदी|హిందీ',s) else 'te' if re.search('telugu|तेलुगु|తెలుగు',s) else 'en' if re.search('english|इंग्लिश|ఇంగ్లీష్',s) else self.lang
             cname=customer_name_from(q)
-            if not cname: return dict(say={'hi':'नए ग्राहक का नाम क्या है?','te':'కొత్త కస్టమర్ పేరు ఏమిటి?'}.get(self.lang,"What is the new customer's name?"))
+            if not phone and not re.search(r'no phone|without phone',s): return self.start_guide(cname or None)
+            if not cname: return self.start_guide()
             self.pending_customer_args=dict(phone=phone,language=lang)
             return self.call('propose_customer',dict(name=cname,phone=phone,language=lang))
         if re.search(r'\b(risk|risky|watch|cautious|careful|avoid|trust|slowest)\b|जोखिम|రిస్క్',s):
@@ -300,13 +430,18 @@ class Session:
         words=re.findall('[a-z]+',s)
         name=next((n for n in names if re.search(r'\b'+re.escape(n)+r'\b',s)),None)
         if not name: name=next((a+' '+b for a,b in zip(words,words[1:]) if any(n.startswith(a+' ') and SequenceMatcher(None,b,n.split()[-1]).ratio()>.78 for n in names)),None)
+        toks=s.split()
+        orig=re.findall(r'[A-Za-z]+',q)
+        def first_alone(w,n):  # "mohan" counts unless a different surname follows ("Mohan Kumar" is not "Mohan Das")
+            i=next((k for k,o in enumerate(orig) if o.lower()==w),-1)
+            nxt=orig[i+1] if 0<=i<len(orig)-1 else ''
+            return not (nxt[:1].isupper() and nxt.lower() not in n.split() and nxt.lower() not in _PARTICLES)
         if not name:
-            toks=s.split()
             def surname_alone(w):  # "das" counts only if no other name word comes right before it ("Mohan Das" is someone new)
                 i=toks.index(w) if w in toks else 0
                 return not (i and toks[i-1] not in _PARTICLES)
-            name=next((w for w in words if any(w==n.split()[0] or (w in n.split() and surname_alone(w)) for n in names)),None)
-        if not name: name=next((w for w in words if len(w)>3 and any(SequenceMatcher(None,w,n.split()[0]).ratio()>.78 for n in names)),None)
+            name=next((w for w in words if any((w==n.split()[0] and first_alone(w,n)) or (w in n.split()[1:] and surname_alone(w)) for n in names)),None)
+        if not name: name=next((w for w in words if len(w)>3 and any(SequenceMatcher(None,w,n.split()[0]).ratio()>.78 and first_alone(w,n) for n in names)),None)
         if name:
             before=self.before if self.choices and len(words)<=2 else ''
             r=self.call('find_customer',dict(name=name))
@@ -345,6 +480,7 @@ class Session:
         previous_lang=self.lang
         self.start(q,lang)
         if re.fullmatch(YES,self.turn) and self.pending:self.lang=previous_lang
+        if self.onboard: return self.guided(q)  # step-by-step add: exact rules, no AI
         if not KEY or not online or re.search(BLOCK,self.turn) or re.fullmatch(YES+'|no|cancel|नहीं|వద్దు',self.turn) or self.choices:
             return self.local(q)
         if re.search(REMIND_Q,norm(q)) and not self.pending:
