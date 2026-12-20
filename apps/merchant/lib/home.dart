@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'agent_inbox.dart';
 import 'credit.dart';
 import 'customers.dart';
+import 'guide.dart';
 import 'join.dart';
 import 'model.dart';
 import 'ui.dart';
@@ -168,7 +169,7 @@ class _SpeakPageState extends State<SpeakPage> {
         Center(child: Text(_status(), style: tt.titleMedium?.copyWith(color: muted), textAlign: TextAlign.center)),
         const SizedBox(height: 18),
         if (m.heard.isNotEmpty) _bubble(m.t('youSaid'), m.heard, tt, mine: true),
-        if (m.answer.isNotEmpty) _answer(tt),
+        if (m.answer.isNotEmpty) m.guideActive ? GuideCard(m: m) : _answer(tt),
         if (m.heard.isEmpty && m.answer.isEmpty)
           Center(child: Text(m.t('example'), style: tt.bodySmall, textAlign: TextAlign.center)),
         const SizedBox(height: 18),
@@ -196,7 +197,7 @@ class _SpeakPageState extends State<SpeakPage> {
           const SizedBox(width: 10),
           _tile(Icons.payments_outlined, m.t('gotPayment'), green, () => _quick(credit: false)),
           const SizedBox(width: 10),
-          _tile(Icons.today_outlined, m.t('todaysTotals'), navy, () => m.ask(m.t('todaysQuery'))),
+          _tile(Icons.person_add_alt_1, m.t('newCustomer'), navy, m.startGuide),
         ]),
       ]),
     );

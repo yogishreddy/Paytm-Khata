@@ -69,6 +69,32 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(r.json()['type'], 'credit')
 
+    def test_guided_add_customer_by_voice(self):
+        h = {'Authorization': 'Bearer ' + self.login()['token']}
+        c = TestClient(srv.app)
+        def act(**kw):
+            r = c.post('/api/v1/owner/tg', headers=h, json=kw)
+            self.assertEqual(r.status_code, 200, r.text)
+            return r.json()
+        r = act(action='guide_customer', lang='te')
+        self.assertEqual(r['guide']['step'], 'name')
+        steps = []
+        for q in ['గణేష్ రెడ్డి', 'తొమ్మిది ఎనిమిది ఏడు ఆరు ఐదు', 'నాలుగు మూడు రెండు ఒకటి సున్నా', 'అవును', 'అవును']:
+            r = act(action='ask', q=q, lang='te'); steps.append(r['guide']['step'])
+        self.assertEqual(steps, ['phone', 'phone', 'phone_check', 'consent', 'review'])
+        self.assertEqual((r['name'], r['phone'], r['agree']), ('Ganesh Reddy', '9876543210', True))
+        st = c.get('/api/v1/state/tg', headers=h).json()
+        self.assertEqual(st['pending']['pending_id'], r['pending_id'])
+        done = act(action='save', pending_id=r['pending_id'], phone='9876543210', agree=True)
+        self.assertTrue(done['created'])
+        self.assertEqual(done['consent'], 1)
+        # Cancel in the middle leaves nothing behind
+        act(action='guide_customer', lang='en'); act(action='ask', q='Asha', lang='en')
+        act(action='cancel', lang='en')
+        self.assertIsNone(c.get('/api/v1/state/tg', headers=h).json()['pending'])
+        r = act(action='ask', q='What does Priya Sharma owe?', lang='en')
+        self.assertNotIn('guide', r)
+
     def test_oversized_audio_rejected(self):
         h = {'Authorization': 'Bearer ' + self.login()['token']}
         big = b'\0' * (srv.MAX_AUDIO_BYTES + 1)

@@ -86,11 +86,13 @@ async def main():
     vcid=r_cust['customer_id']
     exp=l.export_customer(vcid)
     check('new customer audit & export',any(a['event']=='CUSTOMER_CREATED' for a in exp['audit']))
-    await ask('Add new customer Ramesh',lambda r:r.get('duplicate_customer')=='Ramesh' and len(r.get('choices',[]))==2)
-    await ask('add new',lambda r:r.get('kind')=='customer' and r.get('name')=='Ramesh')
+    await ask('Add new customer Ramesh',lambda r:(r.get('guide') or {}).get('step')=='name' and len(r.get('choices',[]))==2)
+    await ask('add new',lambda r:(r.get('guide') or {}).get('step')=='phone' and r['guide']['name']=='Ramesh')
+    await ask('no phone',lambda r:r.get('kind')=='customer' and r.get('name')=='Ramesh')
     await ask('yes',lambda r:r.get('created') and r.get('name')=='Ramesh')
     await ask('Karthik took 200 on credit',lambda r:r.get('ask_add_customer')=='Karthik')
-    await ask('yes',lambda r:r.get('kind')=='customer' and r.get('name')=='Karthik')
+    await ask('yes',lambda r:(r.get('guide') or {}).get('step')=='phone' and r['guide']['name']=='Karthik')
+    await ask('no phone',lambda r:r.get('kind')=='customer' and r.get('name')=='Karthik')
     await ask('yes',lambda r:r.get('amount')=='₹200' and r.get('type')=='credit')
     r_nophone=await ask('yes',lambda r:r.get('no_phone') and 'sent' not in r and status(r['entry_id'])=='UNCONFIRMED')
     check('missing phone entry saved unconfirmed',l.get_balance(r_nophone['customer_id'])['unconfirmed']=='₹200')
@@ -181,7 +183,7 @@ async def main():
     for q,lg in [('Add Mohan Das','en'),('Add a customer named Mohan Das','en'),('नया ग्राहक मोहन दास जोड़ो','hi'),('मोहन दास को नया ग्राहक बनाओ','hi'),
                  ('కొత్త కస్టమర్ మోహన్ దాస్','te'),('మోహన్ దాస్ ని కొత్త కస్టమర్ గా యాడ్ చేయి','te')]:
         rn=await Session(nl).ask(q,lang=lg,online=False)
-        check(f'add customer by voice: {q}',rn.get('kind')=='customer' and rn.get('name')=='Mohan Das')
+        check(f'add customer by voice: {q}',(rn.get('guide') or {}).get('step')=='phone' and rn['guide']['name']=='Mohan Das')
     for q,lg in [('Mohan Das took 200 on credit','en'),('मोहन दास ने 200 रुपये उधार लिए','hi'),('మోహన్ దాస్ 200 అప్పు తీసుకున్నాడు','te')]:
         rn=await Session(nl).ask(q,lang=lg,online=False)
         check(f'new name is not Lakshmi Das: {lg}',rn.get('ask_add_customer')=='Mohan Das')
@@ -190,7 +192,30 @@ async def main():
         check(f'payment words offline: {lg}',rn.get('type')=='payment' and rn.get('pending_id'))
     with patch('agent.KEY','fake-key'),patch('httpx.AsyncClient.post',side_effect=AssertionError('AI must not be called')):
         rn=await Session(nl).ask('नया ग्राहक मोहन दास जोड़ो',lang='hi',online=True)
-        check('add customer stays on exact rules',rn.get('name')=='Mohan Das')
+        check('add customer stays on exact rules',(rn.get('guide') or {}).get('name')=='Mohan Das')
+    # Guided add: name -> phone (spoken any way, in parts) -> read back -> consent, in all three languages
+    for q,want in [('nine eight seven six five four three two one zero','9876543210'),('double nine eight seven six five four three two one','9987654321'),
+                   ('ninety eight seventy six five four three two one zero','9876543210'),('नौ आठ सात छह पांच चार तीन दो एक शून्य','9876543210'),
+                   ('తొమ్మిది ఎనిమిది ఏడు ఆరు ఐదు నాలుగు మూడు రెండు ఒకటి సున్నా','9876543210'),('+91 98765 43210','9876543210'),('९८७६५४३२१०','9876543210')]:
+        check(f'spoken phone: {q}',clean_phone(spoken_digits(q))==want)
+    g_db=connect(':memory:'); seed(g_db); gl=Ledger(g_db)
+    for lg,turns in [('en',['Add new customer','Mohan Das','nine eight seven six five','four three two one zero','yes','yes']),
+                     ('hi',['नया ग्राहक जोड़ो','मोहन दास','नौ आठ सात छह पांच चार तीन दो एक शून्य','हाँ','हाँ']),
+                     ('te',['కొత్త కస్టమర్','మోహన్ దాస్','తొమ్మిది ఎనిమిది ఏడు ఆరు ఐదు','నాలుగు మూడు రెండు ఒకటి సున్నా','అవును','సరే'])]:
+        gs=Session(gl)
+        for t in turns: rg=await gs.ask(t,lang=lg,online=False)
+        check(f'guided add {lg}: name, phone, consent',rg.get('kind')=='customer' and rg.get('name')=='Mohan Das' and rg.get('phone')=='9876543210' and rg.get('agree') is True)
+    gs=Session(gl); await gs.ask('Add new customer',lang='hi',online=False); await gs.ask('राजेश',lang='hi',online=False)
+    await gs.ask('98765 43210',lang='hi',online=False); rg=await gs.ask('नहीं',lang='hi',online=False)
+    check('guided add: wrong number asked again',rg['guide']['step']=='phone' and not rg['guide']['digits'])
+    rg=await gs.ask('cancel',lang='hi',online=False)
+    check('guided add: cancel any time',gs.onboard is None and gs.pending is None)
+    gs=Session(gl); await gs.ask('Add new customer',lang='en',online=False); await gs.ask('Asha',lang='en',online=False)
+    rg=await gs.ask('1234567890',lang='en',online=False)
+    check('guided add: not a mobile number refused',rg['guide']['step']=='phone' and 'mobile' in rg['say'])
+    gl.db.execute("INSERT INTO customers(name,lang,phone,consent) VALUES('Mohan Das','en',NULL,0)")
+    rg=await Session(gl).ask('Mohan Kumar took 200 on credit',lang='en',online=False)
+    check('same first name, different surname is someone new',rg.get('ask_add_customer')=='Mohan Kumar')
     # Corrections never go to the AI, even when it is available
     k_db=connect(':memory:'); seed(k_db); kl=Ledger(k_db); ks=Session(kl)
     await ks.ask('Farah Khan took 400 on credit',lang='en',online=False)

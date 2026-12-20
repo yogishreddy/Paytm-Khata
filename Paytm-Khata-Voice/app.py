@@ -80,7 +80,7 @@ seed(db)
 sessions={}
 _event_queues:dict[str,asyncio.Queue]={}
 _last_expire=0.0
-_SESSION_FIELDS=('pending','cid','choices','before','lang','pending_entry_request','pending_new_customer','duplicate_candidate','pending_customer_args','stt_seconds','tts_chars','spend_inr')
+_SESSION_FIELDS=('onboard','pending','cid','choices','before','lang','pending_entry_request','pending_new_customer','duplicate_candidate','pending_customer_args','stt_seconds','tts_chars','spend_inr')
 def save_session(sid,s):
     data={k:getattr(s,k) for k in _SESSION_FIELDS}
     raw=json.dumps(data,ensure_ascii=False)
@@ -287,7 +287,7 @@ async def agent_ask(sid:str,req:Request,data:dict):
 async def _ask(s,q:str,lang:str)->dict:
     # Open questions go to the Khata Agent; entries and simple lookups stay instant.
     s.start(q,lang)
-    if copilot.KEY and wants_agent(s,q):
+    if copilot.KEY and not s.onboard and wants_agent(s,q):
         r=await copilot.KhataAgent(Ledger(db),detect_utterance_lang(q,lang)).ask(q)
         if r['mode']!='basic':
             s.provider='agent'
@@ -418,6 +418,12 @@ async def action(sid:str,req:Request,data:dict):
         return JSONResponse({'error':'Too many requests. Please slow down.'},status_code=429)
     s=owner(sid); l=s.l; k=data['action']; cid=data.get('cid'); req_lang=norm_lang(data.get('lang',s.lang))
     s.lang=req_lang
+    if k=='guide_customer':
+        # "Add customer" button: the agent walks the owner through name, phone and consent by voice.
+        s.lang=req_lang; r=s.start_guide()
+        save_session(sid,s)
+        if db.in_transaction: db.commit()
+        return r
     if k=='ask':
         try:
             r=await _ask(s,data['q'][:500],req_lang)
@@ -444,7 +450,7 @@ async def action(sid:str,req:Request,data:dict):
                 s.pending=None
                 return localized(r,req_lang)
             if k=='cancel':
-                s.pending=None;s.choices=[];s.pending_entry_request=None;s.pending_new_customer=None;s.duplicate_candidate=None
+                s.onboard=None;s.pending=None;s.choices=[];s.pending_entry_request=None;s.pending_new_customer=None;s.duplicate_candidate=None
                 return dict(say=i18n_t('cancelled',req_lang))
             if k=='cash':
                 db.execute('UPDATE shop SET cash=?',(int(data['enabled']),))

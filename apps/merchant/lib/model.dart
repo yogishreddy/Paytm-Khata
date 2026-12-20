@@ -288,6 +288,43 @@ class KhataModel extends ChangeNotifier {
     answer = (r['say'] ?? '').toString();
     notifyListeners();
     if (speak) unawaited(voice.say(answer, lang));
+    if (guideActive) unawaited(_listenAfterQuestion());
+  }
+
+  /// True while the agent is walking the owner through adding a customer.
+  bool get guideActive {
+    final g = reply['guide'];
+    return g is Map && const {'name', 'phone', 'phone_check', 'consent'}.contains(g['step']);
+  }
+
+  /// "New customer": the agent asks for name, number and consent one at a time.
+  Future<void> startGuide() async {
+    heard = '';
+    answer = t('thinking');
+    notifyListeners();
+    await run('guide_customer');
+  }
+
+  /// After the agent asks its question out loud, open the mic so the owner can just answer.
+  Future<void> _listenAfterQuestion() async {
+    final id = _talkId;
+    await Future.delayed(const Duration(milliseconds: 500));
+    final until = DateTime.now().add(const Duration(seconds: 25));
+    while (voice.speaking && DateTime.now().isBefore(until)) {
+      await Future.delayed(const Duration(milliseconds: 150));
+    }
+    if (_disposed || id != _talkId || busy || voice.listening || !guideActive) return;
+    _downAt = DateTime.now();
+    tapMode = true;
+    voice.onSilence = () {
+      if (tapMode) _finish();
+    };
+    final err = await voice.start(lang);
+    if (err != null) {
+      tapMode = false;
+      notices.add(err);
+    }
+    notifyListeners();
   }
 
   void ask(String q) {
@@ -368,10 +405,14 @@ class KhataModel extends ChangeNotifier {
   // Plain-language actions used by buttons.
   void giveCredit(String name, String amount) => ask('$name took $amount on credit');
   void gotPayment(String name, String amount) => ask('$name paid $amount');
-  void addCustomer(String name, String phone) => ask('Add new customer $name${phone.isNotEmpty ? ', phone $phone' : ''}');
+  void addCustomer(String name, String phone) => ask('Add new customer $name, ${phone.isNotEmpty ? 'phone $phone' : 'no phone'}');
   Future<void> save(Map<String, dynamic> d, {String phone = '', bool agree = false}) =>
       run('save', data: {'pending_id': d['pending_id'], 'phone': phone, 'agree': agree});
-  Future<void> cancel() => run('cancel', speak: false);
+  Future<void> cancel() async {
+    if (voice.listening) await voice.silence();
+    tapMode = false;
+    await run('cancel', speak: false);
+  }
 
   @override
   void dispose() {
