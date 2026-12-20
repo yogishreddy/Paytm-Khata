@@ -37,3 +37,5 @@ class Test(unittest.TestCase):
         self.assertEqual(data['customer']['id'],1)
         self.assertTrue(any(a['event']=='EXPORT' for a in data['audit']))
 
+if __name__ == '__main__':
+    unittest.main()

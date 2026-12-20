@@ -11,7 +11,9 @@ sid = 'smoke-session-1'
 
 # 1. Health & Fallback mode check
 h = client.get('/health').json()
-assert h['ok'] and h['shop'] == 'Sri Lakshmi Stores' and h['live'] is False, h
+assert h['ok'] and h['live'] is False, h
+rd = client.get('/ready').json()
+assert rd['ok'] and rd['shop'] == 'Sri Lakshmi Stores', rd
 
 # Initial state check
 st = client.get(f'/state/{sid}').json()
