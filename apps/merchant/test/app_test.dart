@@ -160,54 +160,68 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   });
 
-  testWidgets('collections agent card and plan with skip reasons', (tester) async {
+  testWidgets('khata agent: briefing, reasons, how it decided, owner approves', (tester) async {
+    final posted = <String>[];
+    var inbox = {
+      'run': {
+        'id': 'r1', 'mode': 'ai:gemini', 'lang': 'en', 'at': DateTime.now().millisecondsSinceEpoch / 1000,
+        'briefing': 'Suresh is 77 days late. I suggest a firm reminder and pausing his credit.',
+        'trace': [
+          {'step': 1, 'tool': 'list_customers', 'args': {}, 'result': '{}'},
+          {'step': 2, 'tool': 'customer_profile', 'args': {'customer_id': 1}, 'result': '{}'},
+          {'step': 3, 'tool': 'propose_reminder', 'args': {'customer_id': 1}, 'result': '{"refused": "amount"}'},
+          {'step': 4, 'tool': 'finish', 'args': {}, 'result': 'done'},
+        ],
+      },
+      'actions': [
+        {'id': 'a1', 'kind': 'reminder', 'customer_id': 1, 'name': 'Ramesh Kumar', 'due': '₹900', 'message': 'Namaste Ramesh, ₹900 is due.',
+         'reason': 'Oldest bill 35 days, paid 75% of recent credit', 'wa_url': 'https://wa.me/919000000001?text=x'},
+        {'id': 'a2', 'kind': 'credit_limit', 'customer_id': 1, 'name': 'Ramesh Kumar', 'limit': '₹0', 'reason': '2 late payments'},
+      ],
+    };
     final api = KhataApi(client: MockClient((req) async {
       final p = req.url.path;
       if (p.endsWith('/auth/status')) return _json({'required': false, 'authenticated': true});
       if (p.endsWith('/health')) return _json({'ok': true, 'sarvam': false});
       if (p.contains('/events/')) return http.Response('', 404);
-      if (p.contains('/collections/')) {
-        return _json({
-          'say': '2 reminders ready today, ₹2,700 to collect.',
-          'total': '₹2,700',
-          'upi': false,
-          'report': {'reminded': 3, 'paid': 2, 'collected': '₹900', 'days': 7},
-          'plan': [
-            {'customer_id': 4, 'name': 'Suresh Gupta', 'due': '₹2,475', 'tone': 'firm', 'oldest_days': 77, 'ignored': 2, 'lang': 'hi',
-             'message': 'नमस्ते Suresh, ...', 'wa_url': 'https://wa.me/919000000004?text=x'},
-            {'customer_id': 3, 'name': 'Priya Sharma', 'due': '₹225', 'tone': 'gentle', 'oldest_days': 9, 'ignored': 0, 'lang': 'en',
-             'message': 'Namaste Priya, ...', 'wa_url': 'https://wa.me/919000000003?text=x'},
-          ],
-          'skipped': [
-            {'customer_id': 6, 'name': 'Ravi Teja', 'due': '₹2,200', 'why': 'dispute'},
-          ],
-        });
+      if (p.contains('/agent/inbox/')) return _json(inbox);
+      if (p.contains('/collections/')) return _json({'plan': [], 'skipped': [], 'report': {}, 'total': '₹0', 'say': ''});
+      if (p.contains('/owner/') && req.body.contains('agent_action')) {
+        posted.add(req.body);
+        inbox = {...inbox, 'actions': (inbox['actions'] as List).where((a) => !req.body.contains('"${(a as Map)['id']}"')).toList()};
+        return _json({'ok': true});
       }
       return _json(_state);
     }));
-    tester.view.physicalSize = const Size(1080, 3600);
+    tester.view.physicalSize = const Size(1080, 4200);
     tester.view.devicePixelRatio = 2.5;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(KhataApp(api: api));
     for (var i = 0; i < 15; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text("Today's collections"), findsOneWidget);
-    expect(find.text('2 reminders ready · ₹2,700'), findsOneWidget);
-    await tester.tap(find.text("Today's collections"));
+    expect(find.text('Khata Agent'), findsOneWidget);
+    expect(find.text('2 to approve'), findsOneWidget);
+    expect(find.textContaining('Suresh is 77 days late'), findsOneWidget);
+    await tester.tap(find.text('Khata Agent'));
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('2 reminders ready today, ₹2,700 to collect.'), findsOneWidget);
-    expect(find.text('Firm'), findsOneWidget);
-    expect(find.text('Gentle'), findsOneWidget);
-    expect(find.text('No payment after 2 reminders'), findsOneWidget);
-    expect(find.text('Send on WhatsApp'), findsNWidgets(2));
-    expect(find.text('2 of 3 paid after reminders · ₹900'), findsOneWidget);
-    expect(find.text('Has an open dispute — sort it out first'), findsOneWidget);
-    await tester.tap(find.text('Skip').first);
-    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('The agent checked 3 things before deciding'), findsOneWidget);
+    expect(find.text('Oldest bill 35 days, paid 75% of recent credit'), findsOneWidget);
+    expect(find.text('Pause new credit'), findsOneWidget);
     expect(find.text('Send on WhatsApp'), findsOneWidget);
+    await tester.tap(find.text('How the agent decided'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Studied the history of · Ramesh Kumar'), findsOneWidget);
+    expect(find.textContaining('refused by safety rules, fixed it'), findsOneWidget);
+    await tester.tap(find.text('Skip').last);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(posted.single, contains('"id":"a2"'));
+    expect(posted.single, contains('"approve":false'));
+    expect(find.text('Pause new credit'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 4));
   });

@@ -89,6 +89,17 @@ class KhataApi {
   /// Every customer's repayment pattern, highest concern first (advisory only).
   Future<Map<String, dynamic>> risk() => _get('/risk/$sessionId');
 
+  /// Khata Agent: latest briefing, its reasoning steps and pending suggestions.
+  Future<Map<String, dynamic>> agentInbox() => _get('/agent/inbox/$sessionId');
+
+  /// Runs a full agent review (several AI steps; can take up to a minute).
+  Future<Map<String, dynamic>> agentReview(String lang) =>
+      _send('POST', '/agent/review/$sessionId?lang=$lang', {}, timeout: const Duration(seconds: 75));
+
+  /// Ask the agent anything about the shop.
+  Future<Map<String, dynamic>> agentAsk(String q, String lang) =>
+      _send('POST', '/agent/ask/$sessionId', {'q': q, 'lang': lang}, timeout: const Duration(seconds: 60));
+
   /// Collections agent: today's reminder plan, skipped customers and results.
   Future<Map<String, dynamic>> collections(String lang) => _get('/collections/$sessionId', {'lang': lang});
 
@@ -120,11 +131,11 @@ class KhataApi {
     return _decode(res);
   }
 
-  Future<Map<String, dynamic>> _send(String method, String path, Map<String, dynamic> body) async {
+  Future<Map<String, dynamic>> _send(String method, String path, Map<String, dynamic> body, {Duration? timeout}) async {
     final req = http.Request(method, _u(path))
       ..headers.addAll(_headers)
       ..body = jsonEncode(body);
-    final res = await http.Response.fromStream(await _http.send(req).timeout(_timeout));
+    final res = await http.Response.fromStream(await _http.send(req).timeout(timeout ?? _timeout));
     return _decode(res);
   }
 

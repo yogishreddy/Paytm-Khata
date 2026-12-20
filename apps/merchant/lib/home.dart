@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'collections.dart';
+import 'agent_inbox.dart';
 import 'credit.dart';
 import 'customers.dart';
 import 'join.dart';
@@ -161,7 +161,7 @@ class _SpeakPageState extends State<SpeakPage> {
         const SizedBox(height: 12),
         _owedCard(tt),
         const SizedBox(height: 10),
-        CollectionsCard(m: m),
+        AgentCard(m: m),
         const SizedBox(height: 18),
         Center(child: MicButton(m: m)),
         const SizedBox(height: 14),

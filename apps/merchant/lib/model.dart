@@ -68,6 +68,75 @@ class KhataModel extends ChangeNotifier {
 
   Map<String, dynamic>? collections;
 
+  // ---- Khata Agent --------------------------------------------------------
+  Map<String, dynamic>? agent;
+  bool agentWorking = false;
+  String? agentAnswer;
+  List<String> agentAnswerSteps = [];
+  bool agentAsking = false;
+
+  List<Map<String, dynamic>> get agentActions => ((agent?['actions'] as List?) ?? []).cast<Map<String, dynamic>>();
+  Map<String, dynamic>? get agentRun => (agent?['run'] as Map?)?.cast<String, dynamic>();
+
+  /// Loads the inbox; starts a fresh review if there is none or it is old.
+  Future<void> loadAgent({bool autoReview = true}) async {
+    try {
+      agent = await api.agentInbox();
+      if (!_disposed) notifyListeners();
+      final at = (agentRun?['at'] as num?)?.toDouble() ?? 0;
+      final ageH = (DateTime.now().millisecondsSinceEpoch / 1000 - at) / 3600;
+      if (autoReview && (agentRun == null || ageH > 6)) unawaited(runAgentReview());
+    } catch (_) {}
+  }
+
+  Future<void> runAgentReview() async {
+    if (agentWorking) return;
+    agentWorking = true;
+    notifyListeners();
+    try {
+      agent = await api.agentReview(lang);
+    } catch (_) {
+      notices.add(t('agentBusy'));
+    } finally {
+      agentWorking = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  /// Owner decision on one suggestion. Returns the server reply (or null on error).
+  Future<Map<String, dynamic>?> decideAgent(String id, bool approve) async {
+    try {
+      final r = await api.owner('agent_action', lang: lang, data: {'id': id, 'approve': approve});
+      agent = await api.agentInbox();
+      notifyListeners();
+      unawaited(refresh());
+      return r;
+    } on ApiException catch (e) {
+      notices.add(e.message);
+    } catch (_) {
+      notices.add(t('offline'));
+    }
+    return null;
+  }
+
+  Future<void> askAgent(String q) async {
+    if (q.trim().isEmpty || agentAsking) return;
+    agentAsking = true;
+    agentAnswer = null;
+    notifyListeners();
+    try {
+      final r = await api.agentAsk(q.trim(), lang);
+      agentAnswer = '${r['answer'] ?? ''}';
+      agentAnswerSteps = [for (final s in (r['trace'] as List? ?? [])) '${(s as Map)['tool']}'];
+      unawaited(voice.say(agentAnswer!, lang));
+    } catch (_) {
+      agentAnswer = t('agentBusy');
+    } finally {
+      agentAsking = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
   Future<void> loadCollections() async {
     try {
       collections = await api.collections(lang);
@@ -102,6 +171,7 @@ class KhataModel extends ChangeNotifier {
     await refresh();
     if (_disposed) return;
     unawaited(loadCollections());
+    unawaited(loadAgent());
     _listen();
     // Backup in case the live stream drops on a mobile network.
     _poll = Timer.periodic(const Duration(seconds: 15), (_) => refresh());
