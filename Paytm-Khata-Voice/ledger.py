@@ -155,7 +155,45 @@ class Ledger:
         score=sum(p for p,_ in factors) if bal else 0
         return dict(customer_id=cid,name=self.customer(cid)['name'],score=score,label='Pause new credit' if score>=60 else 'Watch' if score>=30 else 'OK',
             reasons=[s for _,s in sorted(factors,key=lambda x:-x[0])[:2]] if rows else ['New customer','No repayment history'],
-            disputes=sum(x['status']=='DISPUTED' for x in rows),share=share,room=money(max(0,typical-bal)))
+            disputes=sum(x['status']=='DISPUTED' for x in rows),share=share,room=money(max(0,typical-bal)),
+            # Plain facts for the app to show in the owner's language.
+            facts=dict(outstanding=money(bal),oldest_unpaid_days=age if bal else 0,last_payment_days=last,
+                       late_count=late,repaid_pct=ratio if credit else None,has_history=bool(rows)))
+
+    # Customer self sign-up by QR. The customer gives their own name, number and
+    # consent; the owner approves before they become a customer.
+    JOIN_TABLE="CREATE TABLE IF NOT EXISTS join_requests(id TEXT PRIMARY KEY, name TEXT, phone TEXT, lang TEXT, created_at DOUBLE PRECISION, status TEXT)"
+
+    def join_request(self,name,phone,lang='en',agree=False):
+        clean=' '.join(str(name or '').split())[:60]
+        digits=re.sub(r'\D','',str(phone or ''))[-10:]
+        if len(clean)<2: raise ValueError('Please enter your name.')
+        if not re.fullmatch(r'[6-9]\d{9}',digits): raise ValueError('Enter a valid 10-digit mobile number.')
+        if not agree: raise ValueError('Please agree to receive entry confirmations.')
+        lang=lang if lang in ('en','hi','te') else 'en'
+        for c in self.db.execute('SELECT id,phone FROM customers'):
+            if re.sub(r'\D','',str(c['phone'] or ''))[-10:]==digits: return dict(already=True)
+        if self.db.execute("SELECT 1 FROM join_requests WHERE phone=? AND status='PENDING'",(digits,)).fetchone(): return dict(pending=True)
+        rid=secrets.token_urlsafe(9)
+        self.db.execute("INSERT INTO join_requests VALUES(?,?,?,?,?,'PENDING')",(rid,clean,digits,lang,time.time()))
+        self.event('customer','JOIN_REQUEST',detail=json.dumps(dict(name=clean,lang=lang)))
+        return dict(ok=True,id=rid)
+
+    def join_requests(self):
+        return [dict(r) for r in self.db.execute("SELECT id,name,phone,lang,created_at FROM join_requests WHERE status='PENDING' ORDER BY created_at")]
+
+    def decide_join(self,rid,approve):
+        r=self.db.execute("SELECT * FROM join_requests WHERE id=? AND status='PENDING'",(rid,)).fetchone()
+        if not r: raise ValueError('This request was already handled.')
+        self.db.execute('UPDATE join_requests SET status=? WHERE id=?',('APPROVED' if approve else 'REJECTED',rid))
+        if not approve:
+            self.event('owner','JOIN_REJECTED',detail=r['name'])
+            return dict(say=f"Request from {r['name']} declined.")
+        now=time.time()
+        cid=self.db.execute('INSERT INTO customers(name,lang,phone,consent,consent_at) VALUES(?,?,?,?,?)',(r['name'],r['lang'],r['phone'],1,r['created_at'])).lastrowid
+        self.event('owner','CUSTOMER_CREATED',cid,detail=json.dumps(dict(name=r['name'],lang=r['lang'],phone=True,consent=1,via='qr')),ts=now)
+        self.event('customer','CONSENT',cid,detail='Given by customer at QR sign-up',ts=r['created_at'])
+        return dict(customer_id=cid,name=r['name'],created=True,say=f"Added {r['name']}.")
 
     def risk_rank(self,top_n=5):
         ranks=sorted([self.score(c[0]) for c in self.db.execute('SELECT id FROM customers')],key=lambda r:-r['score'])[:max(1,int(top_n))]

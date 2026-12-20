@@ -100,6 +100,57 @@ class ApiTest(unittest.TestCase):
         self.assertIn('waiting', ramesh)
         self.assertTrue(st['total_due'].startswith('₹'))
 
+    def test_qr_join_then_owner_approves(self):
+        h = {'Authorization': 'Bearer ' + self.login()['token']}
+        owner = TestClient(srv.app)
+        url = owner.get('/api/v1/join-link/j1', headers=h).json()['url']
+        token = url.rsplit('/', 1)[1]
+        public = TestClient(srv.app)
+        self.assertEqual(public.get('/join/' + token).status_code, 200)
+        self.assertEqual(public.get('/join/not-a-real-token').status_code, 404)
+        self.assertEqual(public.post('/api/join/not-a-real-token', json={}).status_code, 404)
+        # Bad input is refused, consent is required
+        self.assertEqual(public.post('/api/join/' + token, json={'name': 'Mohan Das', 'phone': '12345', 'agree': True}).status_code, 400)
+        self.assertEqual(public.post('/api/join/' + token, json={'name': 'Mohan Das', 'phone': '9876501234', 'agree': False}).status_code, 400)
+        # Existing customer's number is recognised
+        self.assertTrue(public.post('/api/join/' + token, json={'name': 'Asha Rao', 'phone': '9000000001', 'agree': True}).json().get('already'))
+        r = public.post('/api/join/' + token, json={'name': 'Mohan Das', 'phone': '+91 98765 01234', 'lang': 'te', 'agree': True}).json()
+        self.assertTrue(r.get('ok'))
+        self.assertTrue(public.post('/api/join/' + token, json={'name': 'Mohan Das', 'phone': '9876501234', 'agree': True}).json().get('pending'))
+        st = owner.get('/api/v1/state/j1', headers=h).json()
+        req = next(j for j in st['join_requests'] if j['phone'] == '9876501234')
+        a = owner.post('/api/v1/owner/j1', headers=h, json={'action': 'approve_join', 'rid': req['id']}).json()
+        self.assertTrue(a.get('created'))
+        c = next(c for c in owner.get('/api/v1/state/j1', headers=h).json()['customers'] if c['id'] == a['customer_id'])
+        self.assertEqual((c['name'], c['consent'], c['lang']), ('Mohan Das', 1, 'te'))
+        self.assertEqual(owner.post('/api/v1/owner/j1', headers=h, json={'action': 'approve_join', 'rid': req['id']}).status_code, 400)
+
+    def test_qr_join_reject_and_rate_limit(self):
+        h = {'Authorization': 'Bearer ' + self.login()['token']}
+        owner = TestClient(srv.app)
+        token = owner.get('/api/v1/join-link/j2', headers=h).json()['url'].rsplit('/', 1)[1]
+        srv._RATE.clear()
+        public = TestClient(srv.app)
+        public.post('/api/join/' + token, json={'name': 'Spam One', 'phone': '9811111111', 'agree': True})
+        rid = next(j['id'] for j in owner.get('/api/v1/state/j2', headers=h).json()['join_requests'] if j['phone'] == '9811111111')
+        owner.post('/api/v1/owner/j2', headers=h, json={'action': 'reject_join', 'rid': rid})
+        self.assertFalse(any(j['id'] == rid for j in owner.get('/api/v1/state/j2', headers=h).json()['join_requests']))
+        codes = [public.post('/api/join/' + token, json={'name': 'Spam', 'phone': f'98222222{i:02d}', 'agree': True}).status_code for i in range(6)]
+        self.assertIn(429, codes)
+        srv._RATE.clear()
+
+    def test_risk_list_has_plain_facts(self):
+        h = {'Authorization': 'Bearer ' + self.login()['token']}
+        self.assertEqual(TestClient(srv.app).get('/api/v1/risk/r1').status_code, 401)
+        r = TestClient(srv.app).get('/api/v1/risk/r1', headers=h).json()
+        self.assertTrue(r['advisory'])
+        top = r['customers'][0]
+        self.assertIn(top['label'], ('OK', 'Watch', 'Pause new credit'))
+        for k in ('oldest_unpaid_days', 'last_payment_days', 'late_count', 'repaid_pct', 'outstanding'):
+            self.assertIn(k, top['facts'])
+        scores = [c['score'] for c in r['customers']]
+        self.assertEqual(scores, sorted(scores, reverse=True))
+
     def test_postgres_sql_escapes_literal_percent(self):
         from db_compat import prepare_sql
         q = "SELECT * FROM t WHERE (?='' OR name LIKE '%'||?||'%')"

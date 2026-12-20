@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#002970">
+<title>Join khata</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f7fb;color:#102949;font:17px/1.5 "Noto Sans Telugu","Noto Sans Devanagari","Segoe UI",system-ui,sans-serif}
+main{max-width:440px;margin:0 auto;padding:24px 20px 40px}
+.brand{font:900 34px/1 Arial;letter-spacing:-1.6px;color:#002970}.brand span{color:#00baf2}
+.langs{display:flex;gap:8px;margin:18px 0 22px}
+.langs button{flex:1;padding:12px 0;border:1px solid #d7e1ec;border-radius:14px;background:#fff;font:inherit;font-weight:600;color:#102949}
+.langs button.on{background:#002970;color:#fff;border-color:#002970}
+h1{font-size:25px;line-height:1.3;margin:0 0 6px}
+p.sub{color:#5b6b7f;margin:0 0 22px}
+label{display:block;font-weight:600;margin:16px 0 6px}
+input[type=text],input[type=tel]{width:100%;padding:16px;font:inherit;font-size:20px;border:1px solid #d7e1ec;border-radius:14px;background:#fff}
+.agree{display:flex;gap:12px;align-items:flex-start;margin:20px 0;font-weight:400}
+.agree input{width:24px;height:24px;flex:none;margin-top:2px;accent-color:#0b8a5f}
+button.go{width:100%;padding:18px;border:0;border-radius:16px;background:#0b8a5f;color:#fff;font:inherit;font-size:19px;font-weight:700}
+button.go:disabled{opacity:.6}
+.err{color:#c0392b;margin-top:12px;min-height:1.4em}
+.done{text-align:center;padding-top:40px}
+.done .tick{width:84px;height:84px;border-radius:50%;background:#e3f8f2;color:#0b8a5f;font-size:48px;line-height:84px;margin:0 auto 18px}
+small{display:block;color:#5b6b7f;margin-top:22px;font-size:13px}
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">pay<span>tm</span> <span style="font-size:20px;color:#002970;letter-spacing:0">Khata</span></div>
+  <div class="langs">
+    <button data-l="te">తెలుగు</button><button data-l="hi">हिन्दी</button><button data-l="en">English</button>
+  </div>
+  <section id="form">
+    <h1 id="title"></h1>
+    <p class="sub" id="sub"></p>
+    <label for="name" id="lName"></label>
+    <input id="name" type="text" autocomplete="name" maxlength="60">
+    <label for="phone" id="lPhone"></label>
+    <input id="phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="14">
+    <label class="agree"><input id="agree" type="checkbox"><span id="lAgree"></span></label>
+    <button class="go" id="go"></button>
+    <div class="err" id="err" role="alert"></div>
+    <small id="note"></small>
+  </section>
+  <section id="ok" class="done" hidden>
+    <div class="tick">✓</div>
+    <h1 id="okTitle"></h1>
+    <p class="sub" id="okSub"></p>
+  </section>
+</main>
+<script>
+const T={
+ en:{title:s=>`Join ${s}'s khata`,sub:'Fill your details. The shop will add you after checking.',name:'Your name',phone:'Mobile number',
+  agree:'I agree to get entry confirmations from this shop. I can stop anytime by replying STOP.',go:'Join',
+  okTitle:'Done!',okSub:s=>`${s} will add you shortly. You will get a link to confirm each entry.`,
+  already:'You are already a customer of this shop.',pending:'Your request is already sent. The shop will add you soon.',
+  note:'Your number is only used for this shop\u2019s entry confirmations.',bad:'This QR code is not valid. Please ask the shop.'},
+ hi:{title:s=>`${s} के खाते से जुड़ें`,sub:'अपना विवरण भरें। दुकान जाँचकर आपको जोड़ेगी।',name:'आपका नाम',phone:'मोबाइल नंबर',
+  agree:'मैं इस दुकान से प्रविष्टि की पुष्टि के संदेश पाने के लिए सहमत हूँ। STOP भेजकर कभी भी बंद कर सकता हूँ।',go:'जुड़ें',
+  okTitle:'हो गया!',okSub:s=>`${s} जल्द ही आपको जोड़ेगी। हर प्रविष्टि की पुष्टि के लिए आपको लिंक मिलेगा।`,
+  already:'आप पहले से इस दुकान के ग्राहक हैं।',pending:'आपका अनुरोध भेजा जा चुका है। दुकान जल्द जोड़ेगी।',
+  note:'आपका नंबर केवल इस दुकान की पुष्टि के लिए इस्तेमाल होगा।',bad:'यह QR कोड मान्य नहीं है। कृपया दुकान से पूछें।'},
+ te:{title:s=>`${s} ఖాతాలో చేరండి`,sub:'మీ వివరాలు నింపండి. షాప్ తనిఖీ చేసి మిమ్మల్ని జోడిస్తుంది.',name:'మీ పేరు',phone:'మొబైల్ నంబర్',
+  agree:'ఈ షాప్ నుండి నమోదు నిర్ధారణ సందేశాలు పొందడానికి అంగీకరిస్తున్నాను. STOP పంపి ఎప్పుడైనా ఆపవచ్చు.',go:'చేరండి',
+  okTitle:'పూర్తయింది!',okSub:s=>`${s} త్వరలో మిమ్మల్ని జోడిస్తుంది. ప్రతి నమోదు నిర్ధారణకు లింక్ వస్తుంది.`,
+  already:'మీరు ఇప్పటికే ఈ షాప్ కస్టమర్.',pending:'మీ అభ్యర్థన ఇప్పటికే పంపబడింది. షాప్ త్వరలో జోడిస్తుంది.',
+  note:'మీ నంబర్ ఈ షాప్ నిర్ధారణల కోసం మాత్రమే ఉపయోగించబడుతుంది.',bad:'ఈ QR కోడ్ చెల్లదు. దయచేసి షాప్‌ను అడగండి.'}};
+const token=location.pathname.split('/').pop();
+let lang=(navigator.language||'en').startsWith('hi')?'hi':(navigator.language||'').startsWith('te')?'te':'en';
+let shop='';
+const $=id=>document.getElementById(id);
+function draw(){
+ const t=T[lang];document.documentElement.lang=lang;
+ for(const b of document.querySelectorAll('.langs button'))b.classList.toggle('on',b.dataset.l===lang);
+ $('title').textContent=t.title(shop);$('sub').textContent=t.sub;$('lName').textContent=t.name;$('lPhone').textContent=t.phone;
+ $('lAgree').textContent=t.agree;$('go').textContent=t.go;$('note').textContent=t.note;$('okTitle').textContent=t.okTitle;$('okSub').textContent=t.okSub(shop);
+}
+for(const b of document.querySelectorAll('.langs button'))b.onclick=()=>{lang=b.dataset.l;draw()};
+fetch('/api/join/'+token).then(r=>r.json()).then(d=>{if(d.shop){shop=d.shop;draw()}else{draw();$('err').textContent=T[lang].bad;$('go').disabled=true}});
+draw();
+$('go').onclick=async()=>{
+ $('err').textContent='';$('go').disabled=true;
+ try{
+  const r=await fetch('/api/join/'+token,{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({name:$('name').value,phone:$('phone').value,lang,agree:$('agree').checked})});
+  const d=await r.json();
+  if(d.error)throw Error(d.error);
+  if(d.already){$('err').textContent=T[lang].already;return}
+  if(d.pending)$('okSub').textContent=T[lang].pending;
+  $('form').hidden=true;$('ok').hidden=false;
+ }catch(e){$('err').textContent=e.message}finally{$('go').disabled=false}
+};
+</script>
+</body>
+</html>
