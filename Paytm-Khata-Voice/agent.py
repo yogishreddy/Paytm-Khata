@@ -164,7 +164,11 @@ class Session:
         vals=re.findall(r'\d+(?:\.\d+)?',s.replace(',',''))
         amount=vals[-1] if vals else extract_number_words(s)
         if amount and re.search(r'\b(took|credit|paid|payment|cash|udhar|udhaar|gave|aruvu|appu|teesukunnadu|teesukunnaru|le liya|le gaya|diya|de diya|chukaya|wapas|ichadu|ichaadu|ichindi|kattadu)\b|उधार|लिया|दिया|चुकाया|वापस|అప్పు|అరువు|తీసుకున్నాడు|చెల్లించి|ఇచ్చాడు|కట్టాడు|दिए|जमा',s):
-            kind='payment' if re.search(r'\b(paid|payment|cash|diya|de diya|chukaya|wapas|ichadu|ichaadu|ichindi|kattadu)\b|जमा|दिए|दिया|चुकाया|वापस|చెల్లించి|ఇచ్చాడు|కట్టాడు',s) else 'credit'
+            # Repayment words win; then credit words ("उधार दिए" = gave on credit); then plain "gave" = payment.
+            if re.search(r'\b(paid|payment|chukaya|chukta|wapas|returned|repaid|kattadu)\b|जमा|चुकाया|वापस|చెల్లించి|చెల్లించాడు|కట్టాడు',s): kind='payment'
+            elif re.search(r'\b(credit|udhar|udhaar|took|teesukunnadu|teesukunnaru|le liya|le gaya|aruvu|appu)\b|उधार|लिया|అప్పు|అరువు|తీసుకున్నాడు',s): kind='credit'
+            elif re.search(r'\b(cash|diya|de diya|gave|ichadu|ichaadu|ichindi)\b|दिए|दिया|ఇచ్చాడు',s): kind='payment'
+            else: kind='credit'
             return kind,amount
         return None,None
 

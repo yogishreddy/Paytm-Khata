@@ -146,6 +146,11 @@ async def main():
         fresh_db=connect(':memory:'); seed(fresh_db); fresh=Session(Ledger(fresh_db))
         fresh.start(q,lg)
         check(f'script name {lg}: {q}',fresh.call('find_customer',dict(name=q)).get('id')==want)
+    # Credit vs payment wording in all three languages
+    for q,want in (('सुरेश गुप्ता को पांच सौ रुपये उधार दिए','credit'),('सुरेश ने 500 रुपये दिए','payment'),('सुरेश ने उधार चुकाया 500','payment'),
+                   ('Ravi took 350 on credit','credit'),('Anita paid 150','payment'),('Ramesh gave 200','payment'),
+                   ('రవి 350 అప్పు తీసుకున్నాడు','credit'),('లక్ష్మి 200 చెల్లించింది','payment'),('ప్రియ 300 ఇచ్చాడు','payment'),('प्रिया ने 250 उधार लिया','credit')):
+        check(f'entry kind {want}: {q}',session._entry_intent(norm(q))[0]==want)
     # Fast path: clear requests skip the AI; unclear ones do not
     fp_db=connect(':memory:'); seed(fp_db); fp=Session(Ledger(fp_db))
     for q,want in (('What does Priya Sharma owe?',True),('Ravi Teja took 350 on credit',True),('రవి తేజ 350 రూపాయలు అప్పు తీసుకున్నాడు',True),
