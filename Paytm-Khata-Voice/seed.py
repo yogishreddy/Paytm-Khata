@@ -5,7 +5,7 @@ def reset_db(db):
     if getattr(db, 'is_postgres', False):
         db.executescript("""
         DROP VIEW IF EXISTS book;
-        DROP TABLE IF EXISTS messages, audit, transactions, customers, shop, shop_profiles, sessions CASCADE;
+        DROP TABLE IF EXISTS messages, audit, transactions, customers, shop, shop_profiles, sessions, join_requests CASCADE;
         """)
         from db_compat import init_postgres_schema
         init_postgres_schema(db)
@@ -31,7 +31,7 @@ def seed(db, reset=False):
             DROP TRIGGER IF EXISTS messages_UPDATE; DROP TRIGGER IF EXISTS messages_DELETE;
             DROP VIEW IF EXISTS book;
             DROP TABLE IF EXISTS messages; DROP TABLE IF EXISTS audit; DROP TABLE IF EXISTS transactions;
-            DROP TABLE IF EXISTS customers; DROP TABLE IF EXISTS shop; DROP TABLE IF EXISTS shop_profiles; DROP TABLE IF EXISTS sessions;
+            DROP TABLE IF EXISTS customers; DROP TABLE IF EXISTS shop; DROP TABLE IF EXISTS shop_profiles; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS join_requests;
             """)
             db.executescript("""
             CREATE TABLE IF NOT EXISTS shop(name, cash DEFAULT 1);
@@ -48,6 +48,7 @@ def seed(db, reset=False):
             for table in ['transactions','audit','messages']:
                 for op in ['UPDATE','DELETE']:
                     db.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_{op} BEFORE {op} ON {table} BEGIN SELECT RAISE(ABORT,'immutable'); END")
+    db.execute(Ledger.JOIN_TABLE)
     if not db.execute("SELECT 1 FROM shop_profiles WHERE slug='sri-lakshmi-stores'").fetchone():
         db.execute("INSERT INTO shop_profiles VALUES('sri-lakshmi-stores','Sri Lakshmi Stores','Neighborhood kirana & daily essentials with voice-verified khata.','Sarjapur Main Road, Bellandur, Bengaluru','9800000001',1)")
     if db.execute('SELECT 1 FROM shop').fetchone(): return

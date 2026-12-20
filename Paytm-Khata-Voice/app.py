@@ -164,6 +164,7 @@ async def admin_seed(req:Request):
     if not is_owner_authed(req=req):
         return JSONResponse({'error':'Unauthorized'},status_code=401)
     seed(db,reset=True)
+    db.execute(Ledger.JOIN_TABLE)
     sessions.clear()
     return dict(ok=True,seeded=True)
 
@@ -203,6 +204,47 @@ async def public_shop(slug:str):
     row=db.execute("SELECT slug,display_name,description,address,public_phone FROM shop_profiles WHERE published=1 AND slug=? LIMIT 1",(slug,)).fetchone()
     if not row: return JSONResponse({'error':'shop not found'},status_code=404)
     return JSONResponse(dict(row),headers={'Cache-Control':'public, max-age=60'})
+
+# ---- Customer self sign-up by QR -------------------------------------------
+def join_token()->str:
+    return hmac.new(_secret(),b'join:'+str(Ledger(db).shop).encode(),hashlib.sha256).hexdigest()[:24]
+
+def _join_ok(token:str)->bool:
+    return hmac.compare_digest(token,join_token())
+
+@app.get('/join-link/{sid}')
+async def join_link(sid:str,req:Request):
+    if not is_owner_authed(req=req): return JSONResponse({'error':'Unauthorized'},status_code=401)
+    return dict(url=f"{public_base(req)}/join/{join_token()}",shop=Ledger(db).shop)
+
+@app.get('/join/{token}')
+async def join_page(token:str):
+    if not _join_ok(token): return JSONResponse({'error':'This QR code is not valid.'},status_code=404)
+    return FileResponse('web/join.html')
+
+@app.get('/api/join/{token}')
+async def join_info(token:str):
+    if not _join_ok(token): return JSONResponse({'error':'This QR code is not valid.'},status_code=404)
+    return dict(shop=Ledger(db).shop)
+
+@app.post('/api/join/{token}')
+async def join_submit(token:str,req:Request,data:dict):
+    if not _join_ok(token): return JSONResponse({'error':'This QR code is not valid.'},status_code=404)
+    ip=req.client.host if req.client else 'unknown'
+    if not _rate_ok(f'join:{ip}',limit=5,window=600):
+        return JSONResponse({'error':'Too many attempts. Please ask the shop.'},status_code=429)
+    with db:
+        r=Ledger(db).join_request(data.get('name'),data.get('phone'),str(data.get('lang','en'))[:2],bool(data.get('agree')))
+    notify_owners()
+    return r
+
+@app.get('/risk/{sid}')
+async def risk_all(sid:str,req:Request):
+    # Advisory only: every customer's repayment pattern, highest concern first.
+    if not is_owner_authed(req=req): return JSONResponse({'error':'Unauthorized'},status_code=401)
+    l=Ledger(db)
+    ranks=sorted((l.score(c[0]) for c in db.execute('SELECT id FROM customers')),key=lambda r:-r['score'])
+    return dict(customers=ranks,advisory=True)
 
 @app.get('/link/{token}')
 async def link(token:str):
@@ -346,6 +388,10 @@ async def action(sid:str,req:Request,data:dict):
                 return dict(say=qr_paid_msg(c['name'],money(n),req_lang),customer_id=cid,entry_id=eid)
             if k=='balance': return localized(l.get_balance(cid),req_lang)
             if k=='risk': return localized(l.risk_rank(),req_lang)
+            if k in ('approve_join','reject_join'):
+                r=l.decide_join(str(data.get('rid','')),k=='approve_join')
+                if r.get('customer_id'): s.cid=r['customer_id']
+                return localized(r,req_lang)
             if k=='resend': return localized(l.send_confirmation(data['eid']),req_lang)
             if k in ('correct','void'):
                 s.pending=l.void_entry(data['eid']) if k=='void' else l.resolve_dispute(data['eid'],'correct_amount',data['amount'])
@@ -397,7 +443,7 @@ async def state(sid:str,req:Request,cid:int=0,after:int=-1,lang:str='en'):
             other=json.loads(x['detail']).get('their_amount') if ev=='DISPUTED' else None
             notices.append(notice_msg(ev,name,value,other,lang=req_lang))
     return dict(shop=l.shop,cash=l.cash,customers=customers,total_due=money(total_due),rows=rows,messages=messages,audit=audit[:60],notices=notices,
-        awaiting_count=awaiting_count,selected_risk=selected_risk,
+        awaiting_count=awaiting_count,selected_risk=selected_risk,join_requests=l.join_requests(),
         balance=localized(l.get_balance(cid),req_lang),pending=localized(dict(s.pending),req_lang) if s.pending else None,live=bool(KEY),sarvam=bool(os.getenv('SARVAM_API_KEY','').strip()),
         voice_mode=os.getenv('VOICE_MODE',sarvam_voice.VOICE_MODE).lower(),
         spend=dict(stt_seconds=s.stt_seconds,tts_chars=s.tts_chars,spend_inr=s.spend_inr))
