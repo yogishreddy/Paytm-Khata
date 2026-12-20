@@ -28,6 +28,19 @@ _UNITS={'zero':0,'one':1,'two':2,'three':3,'four':4,'five':5,'six':6,'seven':7,'
 _SCALES={'hundred':100,'sau':100,'vanda':100,'vandalu':100,'vandala':100,'सौ':100,'వందలు':100,'వందల':100,'వంద':100,'thousand':1000,'hazaar':1000,'hazar':1000,'veyyi':1000,'vey':1000,'vela':1000,'हजार':1000,'हज़ार':1000,'వెయ్యి':1000,'వేలు':1000,'వేల':1000}
 _TRANSLIT={'रमेश':'ramesh','రమేష్':'ramesh','कुमार':'kumar','కుమార్':'kumar','राव':'rao','రావు':'rao','प्रिया':'priya','ప్రియ':'priya','ప్రియా':'priya','सुरेश':'suresh','సురేష్':'suresh','अनिता':'anita','అనిత':'anita','रवि':'ravi','రవి':'ravi','लक्ष्मी':'lakshmi','లక్ష్మి':'lakshmi','मीना':'meena','మీనా':'meena','अर्जुन':'arjun','అర్జున్':'arjun','फराह':'farah','ఫరా':'farah','किरण':'kiran','కిరణ్':'kiran','नेहा':'neha','నేహా':'neha','शर्मा':'sharma','శర్మ':'sharma','गुप्ता':'gupta','గుప్తా':'gupta','रेड्डी':'reddy','రెడ్డి':'reddy','पटेल':'patel','పటేల్':'patel','सिंह':'singh','సింగ్':'singh','खान':'khan','ఖాన్':'khan','दास':'das','దాస్':'das','जैन':'jain','జైన్':'jain','देवी':'devi','దేవి':'devi','तेजा':'teja','తేజ':'teja'}
 def norm(q): return q.translate(_DIGITS).lower().strip(' .!?।,')
+_CLIENTS={}
+def gemini_client():
+    # Reuse one connection pool per event loop: saves a TLS handshake on every request.
+    loop=asyncio.get_running_loop()
+    c=_CLIENTS.get(id(loop))
+    if c is None or c.is_closed:
+        c=_CLIENTS[id(loop)]=httpx.AsyncClient(timeout=8,limits=httpx.Limits(max_keepalive_connections=20,keepalive_expiry=120))
+    return c
+def latin_name(name):
+    # Names may arrive in Telugu or Hindi script (from speech or Gemini); customers are stored in Latin.
+    s=(name or '').lower().strip()
+    for a,b in _TRANSLIT.items(): s=s.replace(a,b)
+    return re.sub(r'\s+',' ',s).strip()
 def extract_number_words(s):
     total=cur=0; found=False
     for w in s.split():
@@ -94,6 +107,7 @@ class Session:
         try:
             if re.search(BLOCK,self.turn) or re.search(OFF_TOPIC,self.turn): k,a='log_blocked_action',dict(reason=self.turn)
             if k not in spec: return l.log_blocked_action(k)
+            if k in ('find_customer','propose_customer') and isinstance(a,dict) and a.get('name'): a=dict(a,name=latin_name(a['name']).title() if k=='propose_customer' else latin_name(a['name']))
             if k=='confirm_entry':
                 if not self.allowed or self.pending!=self.allowed or self.pending.get('kind')=='customer' or (self.turn and not re.fullmatch(YES,self.turn)):
                     return dict(say=i18n_t('review_draft',self.lang))
@@ -240,33 +254,33 @@ class Session:
         url='https://generativelanguage.googleapis.com/v1beta/models/'+os.getenv('TEXT_MODEL','gemini-3.5-flash-lite')+':generateContent'
         deadline=time.monotonic()+14
         try:
-            async with httpx.AsyncClient(timeout=8) as client:
-                for _ in range(4):
-                    if time.monotonic()>deadline: break
-                    payload=dict(systemInstruction=dict(parts=[dict(text=SYSTEM+context+' Return function calls only. Always find the name as uttered.')] ),contents=contents,tools=[dict(functionDeclarations=TOOLS)],toolConfig=dict(functionCallingConfig=dict(mode='ANY')))
+            client=gemini_client()
+            for _ in range(4):
+                if time.monotonic()>deadline: break
+                payload=dict(systemInstruction=dict(parts=[dict(text=SYSTEM+context+' Return function calls only. Always find the name as uttered.')] ),contents=contents,tools=[dict(functionDeclarations=TOOLS)],toolConfig=dict(functionCallingConfig=dict(mode='ANY')))
+                res=await client.post(url,headers={'x-goog-api-key':KEY},json=payload)
+                if res.status_code in (429,500,502,503,504):
+                    await asyncio.sleep(0.8)
                     res=await client.post(url,headers={'x-goog-api-key':KEY},json=payload)
-                    if res.status_code in (429,500,502,503,504):
-                        await asyncio.sleep(0.8)
-                        res=await client.post(url,headers={'x-goog-api-key':KEY},json=payload)
-                    model=res.raise_for_status().json()['candidates'][0]['content']
-                    call=next(p['functionCall'] for p in model['parts'] if 'functionCall' in p)
-                    k=call['name']; r=self.call(k,call.get('args',{}))
-                    if k=='find_customer' and r.get('choices')==[]:
-                        kind,amt=self._entry_intent(self.turn)
-                        if kind:
-                            unknown=' '.join(w.capitalize() for w in call.get('args',{}).get('name','').split()[:2])
-                            if unknown:
-                                self.pending_entry_request=dict(name=unknown,type=kind,amount=amt)
-                                self.pending_new_customer=unknown
-                                self.provider="gemini"
-                                return dict(ask_add_customer=unknown,say=ask_add_customer_msg(unknown,self.lang))
-                        if re.search(r'\b(add|create|new)\s+(?:new\s+)?customer\b|\badd\s+[a-z]+(?:\s+[a-z]+)?\s+(?:phone|mobile|number)\b',self.turn):
-                            contents.extend([model,dict(role='user',parts=[dict(functionResponse=dict(name=k,response=r))])])
-                            continue
-                    if k!='find_customer' or 'id' not in r:
-                        self.provider="gemini"
-                        return r
-                    contents.extend([model,dict(role='user',parts=[dict(functionResponse=dict(name=k,response=r))])])
+                model=res.raise_for_status().json()['candidates'][0]['content']
+                call=next(p['functionCall'] for p in model['parts'] if 'functionCall' in p)
+                k=call['name']; r=self.call(k,call.get('args',{}))
+                if k=='find_customer' and r.get('choices')==[]:
+                    kind,amt=self._entry_intent(self.turn)
+                    if kind:
+                        unknown=' '.join(w.capitalize() for w in latin_name(call.get('args',{}).get('name','')).split()[:2])
+                        if unknown:
+                            self.pending_entry_request=dict(name=unknown,type=kind,amount=amt)
+                            self.pending_new_customer=unknown
+                            self.provider="gemini"
+                            return dict(ask_add_customer=unknown,say=ask_add_customer_msg(unknown,self.lang))
+                    if re.search(r'\b(add|create|new)\s+(?:new\s+)?customer\b|\badd\s+[a-z]+(?:\s+[a-z]+)?\s+(?:phone|mobile|number)\b',self.turn):
+                        contents.extend([model,dict(role='user',parts=[dict(functionResponse=dict(name=k,response=r))])])
+                        continue
+                if k!='find_customer' or 'id' not in r:
+                    self.provider="gemini"
+                    return r
+                contents.extend([model,dict(role='user',parts=[dict(functionResponse=dict(name=k,response=r))])])
         except (httpx.HTTPError,KeyError,IndexError,StopIteration,ValueError):
             pass
         return self.local(q)

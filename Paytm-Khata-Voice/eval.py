@@ -141,6 +141,11 @@ async def main():
     r_cmp_te=await session.ask('రవి రెండు వేల ఐదు వందలు అప్పు తీసుకున్నాడు',lang='te',online=False)
     check('compound amount: rendu vela aidu vandalu',r_cmp_te.get('amount')=='₹2,500')
     session.pending=None
+    # Gemini may pass names in Telugu/Hindi script: they must match existing Latin names
+    for q,lg,want in (('రవి తేజ','te',6),('रमेश कुमार','hi',1),('ప్రియా శర్మ','te',3),('सुरेश गुप्ता','hi',4)):
+        fresh_db=connect(':memory:'); seed(fresh_db); fresh=Session(Ledger(fresh_db))
+        fresh.start(q,lg)
+        check(f'script name {lg}: {q}',fresh.call('find_customer',dict(name=q)).get('id')==want)
     # Gemini API 429 failover -> local fallback
     with patch('agent.KEY','fake-key'),patch('httpx.AsyncClient.post',side_effect=httpx.ConnectError('rate limit')):
         r_gem_fail=await session.ask('How much does Priya owe?',lang='en',online=True)

@@ -71,11 +71,19 @@ def cap_sentences(text: str, limit: int = 2) -> str:
     return ' '.join(parts[:limit]) if len(parts) > limit else text.strip()
 
 
+_CLIENTS: dict = {}
+
+
 def _client():
+    # One client per event loop and key, so connections are reused between requests.
+    import asyncio
     key = os.getenv('SARVAM_API_KEY', '').strip() or SARVAM_KEY
     if not key:
         raise RuntimeError('SARVAM_API_KEY is not configured.')
-    return AsyncSarvamAI(api_subscription_key=key, timeout=12.0)
+    k = (id(asyncio.get_running_loop()), key)
+    if k not in _CLIENTS:
+        _CLIENTS[k] = AsyncSarvamAI(api_subscription_key=key, timeout=12.0)
+    return _CLIENTS[k]
 
 
 async def sarvam_stt(audio_bytes: bytes, filename: str = 'audio.wav', language_code: str = 'unknown', client=None):
