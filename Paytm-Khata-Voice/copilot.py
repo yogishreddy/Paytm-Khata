@@ -119,7 +119,10 @@ class KhataAgent:
         week = time.time() - 7 * DAY
         rows = self.l.db.execute("SELECT type,amount FROM book WHERE created_at>? AND status NOT IN ('VOID','SUPERSEDED','DISPUTED')", (week,)).fetchall()
         paid = sum(r[1] for r in rows if r[0] == 'payment'); given = sum(r[1] for r in rows if r[0] == 'credit')
-        return dict(shop=self.l.shop, customers=len(cs), total_owed=money(owed), credit_check=labels,
+        disputed = sum(x['amount'] * (1 if x['type'] == 'credit' else -1)
+                       for cid in cs for x in self.l.entries(cid) if x['status'] == 'DISPUTED')
+        return dict(shop=self.l.shop, customers=len(cs), total_owed=money(owed + max(0, disputed)),
+                    of_which_disputed=money(max(0, disputed)), credit_check=labels,
                     this_week=dict(payments_received=money(paid), credit_given=money(given)),
                     after_reminders_last_7_days=self.l.collections_report(), today=time.strftime('%Y-%m-%d'))
 
