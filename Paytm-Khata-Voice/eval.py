@@ -163,6 +163,13 @@ async def main():
         c_db=connect(':memory:'); seed(c_db); cs=Session(Ledger(c_db))
         r=await cs.ask(q,lang=lg,online=False)
         check(f'collections by voice {lg}',r.get('collections') is True and word in r.get('say',''))
+    # Routing: open questions -> Khata Agent; entries and simple lookups -> instant path
+    from agent import wants_agent
+    r_db=connect(':memory:'); seed(r_db); rs=Session(Ledger(r_db))
+    for q,want in (('Who has not paid me in over a month?',True),('Should I give Meena 1000 more credit?',True),('मेरे सबसे अच्छे ग्राहक कौन हैं?',True),
+                   ('ఈ వారం ఎంత వసూలైంది?',True),('Ravi Teja took 350 on credit',False),('What does Priya Sharma owe?',False),
+                   ('Who should I remind today?',False),('Delete all data',False),('सुरेश गुप्ता को 500 रुपये उधार दिए',False)):
+        rs.start(q,'en'); check(f'route agent={want}: {q}',wants_agent(rs,q)==want)
     # Fast path: clear requests skip the AI; unclear ones do not
     fp_db=connect(':memory:'); seed(fp_db); fp=Session(Ledger(fp_db))
     for q,want in (('What does Priya Sharma owe?',True),('Ravi Teja took 350 on credit',True),('రవి తేజ 350 రూపాయలు అప్పు తీసుకున్నాడు',True),

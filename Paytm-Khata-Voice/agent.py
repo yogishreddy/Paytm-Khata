@@ -29,6 +29,18 @@ _SCALES={'hundred':100,'sau':100,'vanda':100,'vandalu':100,'vandala':100,'सौ
 _TRANSLIT={'रमेश':'ramesh','రమేష్':'ramesh','कुमार':'kumar','కుమార్':'kumar','राव':'rao','రావు':'rao','प्रिया':'priya','ప్రియ':'priya','ప్రియా':'priya','सुरेश':'suresh','సురేష్':'suresh','अनिता':'anita','అనిత':'anita','रवि':'ravi','రవి':'ravi','लक्ष्मी':'lakshmi','లక్ష్మి':'lakshmi','मीना':'meena','మీనా':'meena','अर्जुन':'arjun','అర్జున్':'arjun','फराह':'farah','ఫరా':'farah','किरण':'kiran','కిరణ్':'kiran','नेहा':'neha','నేహా':'neha','शर्मा':'sharma','శర్మ':'sharma','गुप्ता':'gupta','గుప్తా':'gupta','रेड्डी':'reddy','రెడ్డి':'reddy','पटेल':'patel','పటేల్':'patel','सिंह':'singh','సింగ్':'singh','खान':'khan','ఖాన్':'khan','दास':'das','దాస్':'das','जैन':'jain','జైన్':'jain','देवी':'devi','దేవి':'devi','तेजा':'teja','తేజ':'teja'}
 def norm(q): return q.translate(_DIGITS).lower().strip(' .!?।,')
 REMIND_Q=r'\b(remind|reminder|reminders|collect|collection|collections|vasooli|vasuli|recover)\b|याद दिला|वसूली|గుర్తు చేయ|వసూలు'
+# Open questions about the business go to the Khata Agent (multi-step, tools).
+ANALYSIS_Q=(r'\b(who|which|should i|can i give|best|worst|most|least|haven\'?t paid|not paid|trend|compare|this week|this month|last week|last month|why|advice|suggest)\b'
+            r'|कौन|किसने|किसको|सबसे|क्या मैं|इस हफ्ते|इस महीने|क्यों|సలహా|ఎవరు|ఎవరికి|ఏ కస్టమర్|అత్యధిక|ఈ వారం|ఈ నెల|ఎందుకు|ఇవ్వొచ్చా')
+def wants_agent(session,q):
+    s=norm(q)
+    if session.pending or session.choices or session.pending_new_customer: return False
+    if re.search(REMIND_Q,s) or re.search(BLOCK,s) or re.search(OFF_TOPIC,s): return False
+    if re.search(r'^(should i|can i|is it safe|do you think)\b|क्या मैं|क्या .* देना चाहिए|ఇవ్వొచ్చా|ఇవ్వాలా',s): return True   # advice, even with an amount
+    kind,amt=session._entry_intent(s)
+    if kind and amt: return False
+    if session.fast_path(q): return False
+    return bool(re.search(ANALYSIS_Q,s))
 def entry_kind(s):
     # Repayment words win; then credit words ("उधार दिए" = gave on credit); then plain "gave" = payment.
     if re.search(r'\b(paid|payment|chukaya|chukta|wapas|returned|repaid|kattadu)\b|जमा|चुकाया|वापस|చెల్లించి|చెల్లించాడు|చెల్లించింది|కట్టాడు',s): return 'payment'

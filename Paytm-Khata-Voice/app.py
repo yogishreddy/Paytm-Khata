@@ -9,6 +9,7 @@ from fastapi.routing import APIRoute, APIWebSocketRoute
 from seed import seed
 from live import *
 import sarvam_voice
+import copilot
 from i18n import norm_lang, t as i18n_t, notice_msg, qr_paid_msg, whatsapp_msg, reminder_msg, collections_brief
 
 app=FastAPI(title='Paytm Khata Voice',version='1.0.0')
@@ -165,6 +166,7 @@ async def admin_seed(req:Request):
         return JSONResponse({'error':'Unauthorized'},status_code=401)
     seed(db,reset=True)
     db.execute(Ledger.JOIN_TABLE)
+    db.execute(copilot.ACTIONS_TABLE); db.execute(copilot.RUNS_TABLE)
     sessions.clear()
     return dict(ok=True,seeded=True)
 
@@ -256,6 +258,54 @@ async def collections(sid:str,req:Request,lang:str='en'):
         x.pop('phone',None)
     return dict(**p,report=rep,say=collections_brief(len(p['plan']),p['total'],rep,lang),upi=bool(os.getenv('UPI_VPA','').strip()))
 
+# ---- Khata Agent: daily review inbox and ask-anything --------------------
+_review_lock=asyncio.Lock()
+
+@app.post('/agent/review/{sid}')
+async def agent_review(sid:str,req:Request,lang:str='en'):
+    if not is_owner_authed(req=req): return JSONResponse({'error':'Unauthorized'},status_code=401)
+    if _review_lock.locked(): return JSONResponse({'error':'A review is already running.'},status_code=409)
+    async with _review_lock:
+        agent=copilot.KhataAgent(Ledger(db),lang)
+        with db:
+            r=await agent.review()
+    notify_owners()
+    return _with_links(r)
+
+@app.get('/agent/inbox/{sid}')
+async def agent_inbox(sid:str,req:Request):
+    if not is_owner_authed(req=req): return JSONResponse({'error':'Unauthorized'},status_code=401)
+    return _with_links(copilot.inbox(Ledger(db)))
+
+@app.post('/agent/ask/{sid}')
+async def agent_ask(sid:str,req:Request,data:dict):
+    if not is_owner_authed(req=req): return JSONResponse({'error':'Unauthorized'},status_code=401)
+    q=str(data.get('q',''))[:300].strip()
+    if not q: return JSONResponse({'error':'Ask a question.'},status_code=400)
+    return await copilot.KhataAgent(Ledger(db),str(data.get('lang','en'))[:2]).ask(q)
+
+async def _ask(s,q:str,lang:str)->dict:
+    # Open questions go to the Khata Agent; entries and simple lookups stay instant.
+    s.start(q,lang)
+    if copilot.KEY and wants_agent(s,q):
+        r=await copilot.KhataAgent(Ledger(db),detect_utterance_lang(q,lang)).ask(q)
+        if r['mode']!='basic':
+            s.provider='agent'
+            return dict(say=r['answer'],agent=True,steps=[t['tool'] for t in r['trace']])
+    return await s.ask(q,lang)
+
+def _with_links(r:dict)->dict:
+    # WhatsApp links are built here, so phone numbers never reach the model.
+    l=Ledger(db)
+    for a in r.get('actions',[]):
+        if a['kind']=='reminder':
+            c=l.customer(a['customer_id'])
+            pay=upi_link(l.shop,a.get('due_paise',0))
+            text=a['message']+(f' {pay}' if pay else '')
+            digits=re.sub(r'\D','',str(c['phone'] or ''))[-10:]
+            a['wa_url']=f"https://wa.me/91{digits}?text={quote(text)}"
+    return r
+
 @app.get('/risk/{sid}')
 async def risk_all(sid:str,req:Request):
     # Advisory only: every customer's repayment pattern, highest concern first.
@@ -336,7 +386,7 @@ async def voice_sarvam(req:Request,sid:str='default',audio:UploadFile=File(...),
     normalized=norm(transcript)
     t1=time.perf_counter()
     try:
-        r=await s.ask(normalized,detected or lang)
+        r=await _ask(s,normalized,detected or lang)
         if db.in_transaction: db.commit()
     except Exception:
         if db.in_transaction: db.rollback()
@@ -370,7 +420,7 @@ async def action(sid:str,req:Request,data:dict):
     s.lang=req_lang
     if k=='ask':
         try:
-            r=await s.ask(data['q'][:500],req_lang)
+            r=await _ask(s,data['q'][:500],req_lang)
             if isinstance(r,dict) and s.trace:
                 r=dict(r,trace=[dict(tool=t['tool'],result={kk:vv for kk,vv in t['result'].items() if kk!='say'}) for t in s.trace])
             save_session(sid,s)
@@ -406,6 +456,8 @@ async def action(sid:str,req:Request,data:dict):
                 return dict(say=qr_paid_msg(c['name'],money(n),req_lang),customer_id=cid,entry_id=eid)
             if k=='balance': return localized(l.get_balance(cid),req_lang)
             if k=='risk': return localized(l.risk_rank(),req_lang)
+            if k=='agent_action':
+                return copilot.decide(l,str(data.get('id','')),bool(data.get('approve')))
             if k=='reminder_sent':
                 return l.record_reminder(int(data['cid']),str(data.get('tone','gentle'))[:10])
             if k in ('approve_join','reject_join'):
