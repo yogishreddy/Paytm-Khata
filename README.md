@@ -1,6 +1,11 @@
 # Paytm Khata
 
-[Customer shop directory](https://paytm-khata.onrender.com/user) · [Merchant ledger app](https://paytm-khata.onrender.com/) · Fictional data only · Select **Try the demo shop** and open **QR-1042**.
+**Live Demos:**
+
+- Merchant Workspace: https://paytm-khata.onrender.com/
+- Customer Shop Directory: https://paytm-khata.onrender.com/user
+
+Fictional data only · Select **Try the demo shop** and open **QR-1042**.
 
 The two paths have different roles. `/` is the merchant workspace for customer records, balances, receipts, and approvals. `/user` is a public shop directory; customers can search published shops and open `/user/:shopSlug`. A shop appears only after its owner opts in from **Summary → Customer-facing shop profile**. The public endpoints return only the profile fields the shop owner chose to share; they never expose customer or ledger data.
 
